@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyticsEnabled,
+  parseGaIds,
   contactKind,
   gaHeadScripts,
   leadParams,
@@ -44,5 +45,21 @@ describe("analytics (F5)", () => {
     expect(trackLeadOnce("bulk_order", "events", "/events-juice-lagos")).toBe(true);
     expect(trackLeadOnce("bulk_order", "events", "/events-juice-lagos")).toBe(false);
     expect(trackLeadOnce("bulk_order", "gifts", "/gifts")).toBe(true);
+  });
+});
+
+describe("parseGaIds", () => {
+  it("reads the client id and an old-style session id", () => {
+    expect(parseGaIds("_ga=GA1.1.123456789.1700000000; _ga_CDQFRG2K0M=GS1.1.1732700000.5.1.1732700100.0.0.0", "G-CDQFRG2K0M")).toEqual({
+      ga_client_id: "123456789.1700000000",
+      ga_session_id: "1732700000",
+    });
+  });
+  it("reads a new-style session id", () => {
+    expect(parseGaIds("_ga_CDQFRG2K0M=GS2.1.s1732700000$o5$g1$t1732700100", "G-CDQFRG2K0M")).toEqual({ ga_session_id: "1732700000" });
+  });
+  it("returns nothing when there are no GA cookies", () => {
+    expect(parseGaIds("other=1", "G-CDQFRG2K0M")).toEqual({});
+    expect(parseGaIds("", "G-CDQFRG2K0M")).toEqual({});
   });
 });

@@ -98,7 +98,20 @@ function OrderPage() {
 
   // GA4 purchase (SEO F5): once per order per browser, when payment is confirmed.
   useEffect(() => {
-    if (order?.payment_status === "paid") trackPurchaseOnce(orderNumber, order.total_ngn);
+    if (order?.payment_status === "paid") {
+      trackPurchaseOnce(
+        orderNumber,
+        order.total_ngn,
+        (order.items ?? []).map((i) => ({
+          item_id: i.name,
+          item_name: i.name,
+          ...(i.size_ml ? { item_variant: `${i.size_ml}ml` } : {}),
+          price: i.unit_price_ngn,
+          quantity: i.quantity,
+        })),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.payment_status, order?.total_ngn, orderNumber]);
 
   const journey = order ? deriveJourney(order) : null;
