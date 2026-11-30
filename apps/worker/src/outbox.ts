@@ -9,6 +9,7 @@ import { sendMessage, channels } from "./notifiers/telegram.js";
 import { sendEmail } from "./notifiers/email.js";
 import { dispatchDeliveryFromEvent } from "./jobs/dispatch-delivery.js";
 import { getWorkerDeliveryProvider } from "./delivery-provider.js";
+import { sendGaPurchase } from "./ga4.js";
 import pino from "pino";
 
 const logger = pino({ base: { service: "ms-worker", part: "outbox" } });
@@ -813,6 +814,13 @@ export async function drainOutbox(db: DbClient, batchSize = 50): Promise<number>
           getWorkerDeliveryProvider(),
           ev.payload as Record<string, unknown>,
         );
+      }
+
+      // GA4 server-side purchase for a paid online order. Off without
+      // GA_API_SECRET; never throws (see ga4.ts).
+      if (ev.eventType === "sale.paid_online" || ev.eventType === "sale.preorder_paid") {
+        const id = (ev.payload as Record<string, unknown>)["sale_order_id"];
+        if (typeof id === "string") await sendGaPurchase(db, id);
       }
 
       // Payment reminder for online orders that have been confirmed but

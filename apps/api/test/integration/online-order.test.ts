@@ -487,6 +487,27 @@ describe("Phase 3 customer-site online order flow", () => {
     expect(detailBody.data.deliveryFeeNgn).toBe(0);
   });
 
+  it("a blank delivery_state is accepted and treated as Lagos (autofill can blank it)", async () => {
+    const orderRes = await fetch(`${baseUrl}/v1/public/orders`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": uuid() },
+      body: JSON.stringify({
+        branch_id: branchId,
+        delivery_fee_ngn: 0,
+        delivery_state: "",
+        customer: { name: "Blank State", phone: "+2348025550016", address: "12 Allen Avenue" },
+        items: [{ product_id: productId, quantity: 1 }],
+      }),
+    });
+    expect(orderRes.status).toBe(201);
+    const body = (await orderRes.json()) as { data: { id: string } };
+    const detail = await fetch(`${baseUrl}/v1/branches/${branchId}/sales/${body.data.id}`, {
+      headers: { cookie: cookies },
+    });
+    const detailBody = (await detail.json()) as { data: { deliveryState: string | null } };
+    expect(detailBody.data.deliveryState).toBeNull();
+  });
+
   it("tracking with wrong phone returns 404 (no enumeration)", async () => {
     // Create another order to track
     const orderRes = await fetch(`${baseUrl}/v1/public/orders`, {

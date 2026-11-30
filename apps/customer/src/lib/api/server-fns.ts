@@ -220,23 +220,28 @@ export const logCheckoutAttempt = createServerFn({ method: "POST" })
   });
 
 /**
- * Record a white-label / bulk-order enquiry.
+ * Record an enquiry from a service page or the stockists form.
  *
  * The page sends the visitor to WhatsApp regardless; this only writes the row so
  * the owner's inbox has a record. Swallows errors for the same reason the
  * checkout log does — a failed write must never block the hand-off.
  */
+/** Enquiry kinds the API accepts (apps/api/src/routes/public-enquiries.ts). */
+export const ENQUIRY_TYPES = ["white_label", "bulk_order", "events", "corporate", "gifts", "stockist"] as const;
+export type EnquiryType = (typeof ENQUIRY_TYPES)[number];
+
 export const submitEnquiry = createServerFn({ method: "POST" })
-  .validator((d: { name: string; phone: string; enquiry_type: "white_label" | "bulk_order" }) => d)
-  .handler(async ({ data }): Promise<{ ok: true }> => {
+  .validator((d: { name: string; phone: string; enquiry_type: EnquiryType }) => d)
+  .handler(async ({ data }): Promise<{ ok: boolean }> => {
     try {
       await apiFetch("/v1/public/enquiries", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(data),
       });
+      return { ok: true };
     } catch {
       /* the WhatsApp hand-off is the real path; never block it */
+      return { ok: false };
     }
-    return { ok: true };
   });

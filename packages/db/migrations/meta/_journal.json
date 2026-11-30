@@ -607,6 +607,13 @@
     {
       "idx": 86,
       "version": "7",
+      "when": 1788000000000,
+      "tag": "0089_branch_expenses",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
       "when": 1788100000000,
       "tag": "0090_variant_low_stock_level",
       "breakpoints": true
