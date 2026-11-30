@@ -9,19 +9,21 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as WhiteLabelRouteImport } from './routes/white-label'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as StockistsRouteImport } from './routes/stockists'
 import { Route as ShopRouteImport } from './routes/shop'
 import { Route as ReturnsRouteImport } from './routes/returns'
 import { Route as QrRouteImport } from './routes/qr'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as JuicesRouteImport } from './routes/juices'
 import { Route as IgRouteImport } from './routes/ig'
+import { Route as GiftsRouteImport } from './routes/gifts'
+import { Route as EventsJuiceLagosRouteImport } from './routes/events-juice-lagos'
 import { Route as DeliveryRouteImport } from './routes/delivery'
+import { Route as CorporateRouteImport } from './routes/corporate'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as CheckoutRouteImport } from './routes/checkout'
-import { Route as BulkOrdersRouteImport } from './routes/bulk-orders'
 import { Route as BlogRouteImport } from './routes/blog'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as IndexRouteImport } from './routes/index'
@@ -33,11 +35,6 @@ import { Route as JuicesIdRouteImport } from './routes/juices.$id'
 import { Route as JuiceDeliveryLagosAreaRouteImport } from './routes/juice-delivery-lagos.$area'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
 
-const WhiteLabelRoute = WhiteLabelRouteImport.update({
-  id: '/white-label',
-  path: '/white-label',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const TrackRoute = TrackRouteImport.update({
   id: '/track',
   path: '/track',
@@ -46,6 +43,11 @@ const TrackRoute = TrackRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StockistsRoute = StockistsRouteImport.update({
+  id: '/stockists',
+  path: '/stockists',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShopRoute = ShopRouteImport.update({
@@ -78,9 +80,24 @@ const IgRoute = IgRouteImport.update({
   path: '/ig',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GiftsRoute = GiftsRouteImport.update({
+  id: '/gifts',
+  path: '/gifts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsJuiceLagosRoute = EventsJuiceLagosRouteImport.update({
+  id: '/events-juice-lagos',
+  path: '/events-juice-lagos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DeliveryRoute = DeliveryRouteImport.update({
   id: '/delivery',
   path: '/delivery',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CorporateRoute = CorporateRouteImport.update({
+  id: '/corporate',
+  path: '/corporate',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContactRoute = ContactRouteImport.update({
@@ -91,11 +108,6 @@ const ContactRoute = ContactRouteImport.update({
 const CheckoutRoute = CheckoutRouteImport.update({
   id: '/checkout',
   path: '/checkout',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const BulkOrdersRoute = BulkOrdersRouteImport.update({
-  id: '/bulk-orders',
-  path: '/bulk-orders',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BlogRoute = BlogRouteImport.update({
@@ -153,19 +165,21 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/blog': typeof BlogRouteWithChildren
-  '/bulk-orders': typeof BulkOrdersRoute
   '/checkout': typeof CheckoutRoute
   '/contact': typeof ContactRoute
+  '/corporate': typeof CorporateRoute
   '/delivery': typeof DeliveryRoute
+  '/events-juice-lagos': typeof EventsJuiceLagosRoute
+  '/gifts': typeof GiftsRoute
   '/ig': typeof IgRoute
   '/juices': typeof JuicesRouteWithChildren
   '/privacy': typeof PrivacyRoute
   '/qr': typeof QrRoute
   '/returns': typeof ReturnsRoute
   '/shop': typeof ShopRoute
+  '/stockists': typeof StockistsRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
-  '/white-label': typeof WhiteLabelRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/juice-delivery-lagos/$area': typeof JuiceDeliveryLagosAreaRoute
   '/juices/$id': typeof JuicesIdRoute
@@ -177,18 +191,20 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
-  '/bulk-orders': typeof BulkOrdersRoute
   '/checkout': typeof CheckoutRoute
   '/contact': typeof ContactRoute
+  '/corporate': typeof CorporateRoute
   '/delivery': typeof DeliveryRoute
+  '/events-juice-lagos': typeof EventsJuiceLagosRoute
+  '/gifts': typeof GiftsRoute
   '/ig': typeof IgRoute
   '/privacy': typeof PrivacyRoute
   '/qr': typeof QrRoute
   '/returns': typeof ReturnsRoute
   '/shop': typeof ShopRoute
+  '/stockists': typeof StockistsRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
-  '/white-label': typeof WhiteLabelRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/juice-delivery-lagos/$area': typeof JuiceDeliveryLagosAreaRoute
   '/juices/$id': typeof JuicesIdRoute
@@ -202,19 +218,21 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/blog': typeof BlogRouteWithChildren
-  '/bulk-orders': typeof BulkOrdersRoute
   '/checkout': typeof CheckoutRoute
   '/contact': typeof ContactRoute
+  '/corporate': typeof CorporateRoute
   '/delivery': typeof DeliveryRoute
+  '/events-juice-lagos': typeof EventsJuiceLagosRoute
+  '/gifts': typeof GiftsRoute
   '/ig': typeof IgRoute
   '/juices': typeof JuicesRouteWithChildren
   '/privacy': typeof PrivacyRoute
   '/qr': typeof QrRoute
   '/returns': typeof ReturnsRoute
   '/shop': typeof ShopRoute
+  '/stockists': typeof StockistsRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
-  '/white-label': typeof WhiteLabelRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/juice-delivery-lagos/$area': typeof JuiceDeliveryLagosAreaRoute
   '/juices/$id': typeof JuicesIdRoute
@@ -229,19 +247,21 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/blog'
-    | '/bulk-orders'
     | '/checkout'
     | '/contact'
+    | '/corporate'
     | '/delivery'
+    | '/events-juice-lagos'
+    | '/gifts'
     | '/ig'
     | '/juices'
     | '/privacy'
     | '/qr'
     | '/returns'
     | '/shop'
+    | '/stockists'
     | '/terms'
     | '/track'
-    | '/white-label'
     | '/blog/$slug'
     | '/juice-delivery-lagos/$area'
     | '/juices/$id'
@@ -253,18 +273,20 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
-    | '/bulk-orders'
     | '/checkout'
     | '/contact'
+    | '/corporate'
     | '/delivery'
+    | '/events-juice-lagos'
+    | '/gifts'
     | '/ig'
     | '/privacy'
     | '/qr'
     | '/returns'
     | '/shop'
+    | '/stockists'
     | '/terms'
     | '/track'
-    | '/white-label'
     | '/blog/$slug'
     | '/juice-delivery-lagos/$area'
     | '/juices/$id'
@@ -277,19 +299,21 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/blog'
-    | '/bulk-orders'
     | '/checkout'
     | '/contact'
+    | '/corporate'
     | '/delivery'
+    | '/events-juice-lagos'
+    | '/gifts'
     | '/ig'
     | '/juices'
     | '/privacy'
     | '/qr'
     | '/returns'
     | '/shop'
+    | '/stockists'
     | '/terms'
     | '/track'
-    | '/white-label'
     | '/blog/$slug'
     | '/juice-delivery-lagos/$area'
     | '/juices/$id'
@@ -303,19 +327,21 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   BlogRoute: typeof BlogRouteWithChildren
-  BulkOrdersRoute: typeof BulkOrdersRoute
   CheckoutRoute: typeof CheckoutRoute
   ContactRoute: typeof ContactRoute
+  CorporateRoute: typeof CorporateRoute
   DeliveryRoute: typeof DeliveryRoute
+  EventsJuiceLagosRoute: typeof EventsJuiceLagosRoute
+  GiftsRoute: typeof GiftsRoute
   IgRoute: typeof IgRoute
   JuicesRoute: typeof JuicesRouteWithChildren
   PrivacyRoute: typeof PrivacyRoute
   QrRoute: typeof QrRoute
   ReturnsRoute: typeof ReturnsRoute
   ShopRoute: typeof ShopRoute
+  StockistsRoute: typeof StockistsRoute
   TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
-  WhiteLabelRoute: typeof WhiteLabelRoute
   JuiceDeliveryLagosAreaRoute: typeof JuiceDeliveryLagosAreaRoute
   OrderOrderNumberRoute: typeof OrderOrderNumberRoute
   JuiceDeliveryLagosIndexRoute: typeof JuiceDeliveryLagosIndexRoute
@@ -323,13 +349,6 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/white-label': {
-      id: '/white-label'
-      path: '/white-label'
-      fullPath: '/white-label'
-      preLoaderRoute: typeof WhiteLabelRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/track': {
       id: '/track'
       path: '/track'
@@ -342,6 +361,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stockists': {
+      id: '/stockists'
+      path: '/stockists'
+      fullPath: '/stockists'
+      preLoaderRoute: typeof StockistsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shop': {
@@ -386,11 +412,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IgRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/gifts': {
+      id: '/gifts'
+      path: '/gifts'
+      fullPath: '/gifts'
+      preLoaderRoute: typeof GiftsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events-juice-lagos': {
+      id: '/events-juice-lagos'
+      path: '/events-juice-lagos'
+      fullPath: '/events-juice-lagos'
+      preLoaderRoute: typeof EventsJuiceLagosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/delivery': {
       id: '/delivery'
       path: '/delivery'
       fullPath: '/delivery'
       preLoaderRoute: typeof DeliveryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/corporate': {
+      id: '/corporate'
+      path: '/corporate'
+      fullPath: '/corporate'
+      preLoaderRoute: typeof CorporateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contact': {
@@ -405,13 +452,6 @@ declare module '@tanstack/react-router' {
       path: '/checkout'
       fullPath: '/checkout'
       preLoaderRoute: typeof CheckoutRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/bulk-orders': {
-      id: '/bulk-orders'
-      path: '/bulk-orders'
-      fullPath: '/bulk-orders'
-      preLoaderRoute: typeof BulkOrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/blog': {
@@ -516,19 +556,21 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   BlogRoute: BlogRouteWithChildren,
-  BulkOrdersRoute: BulkOrdersRoute,
   CheckoutRoute: CheckoutRoute,
   ContactRoute: ContactRoute,
+  CorporateRoute: CorporateRoute,
   DeliveryRoute: DeliveryRoute,
+  EventsJuiceLagosRoute: EventsJuiceLagosRoute,
+  GiftsRoute: GiftsRoute,
   IgRoute: IgRoute,
   JuicesRoute: JuicesRouteWithChildren,
   PrivacyRoute: PrivacyRoute,
   QrRoute: QrRoute,
   ReturnsRoute: ReturnsRoute,
   ShopRoute: ShopRoute,
+  StockistsRoute: StockistsRoute,
   TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
-  WhiteLabelRoute: WhiteLabelRoute,
   JuiceDeliveryLagosAreaRoute: JuiceDeliveryLagosAreaRoute,
   OrderOrderNumberRoute: OrderOrderNumberRoute,
   JuiceDeliveryLagosIndexRoute: JuiceDeliveryLagosIndexRoute,

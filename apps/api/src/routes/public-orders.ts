@@ -80,7 +80,10 @@ const CreateOnlineOrder = z.object({
    * Nigerian state name for outside-Lagos deliveries. When supplied (and not
    * "Lagos") the delivery fee is forced to ₦0 and courier dispatch is bypassed.
    */
-  delivery_state: z.string().min(1).optional(),
+  // A blank state means "not given" (treated as Lagos by isOutsideLagos), not
+  // an invalid request: phone autofill can blank the checkout's state box, and
+  // rejecting that lost 19 checkout attempts in Nov 2026.
+  delivery_state: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.string().min(1).optional()),
   /** Cloudflare Turnstile token from the checkout widget (bot protection). */
   turnstile_token: z.string().optional(),
 });
@@ -90,7 +93,10 @@ const QuoteRequest = z.object({
   dropoff_address: z.string().min(3),
   dropoff_lat: z.number().optional(),
   dropoff_lng: z.number().optional(),
-  delivery_state: z.string().min(1).optional(),
+  // A blank state means "not given" (treated as Lagos by isOutsideLagos), not
+  // an invalid request: phone autofill can blank the checkout's state box, and
+  // rejecting that lost 19 checkout attempts in Nov 2026.
+  delivery_state: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.string().min(1).optional()),
 });
 
 /**

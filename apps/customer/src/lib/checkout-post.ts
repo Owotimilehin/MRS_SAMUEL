@@ -1,3 +1,4 @@
+import { normalizeState } from "./nigeria-states";
 /**
  * Pure core of the no-JS checkout POST. The server handler in `server.ts`
  * supplies the parsed form body, the branch id and the cart lines; these
@@ -58,7 +59,7 @@ export function parseCheckoutForm(body: URLSearchParams): CheckoutFormValues {
     email: get("email").trim(),
     altPhone: get("altPhone").trim(),
     address: get("address").trim(),
-    state: get("state").trim() || "Lagos",
+    state: normalizeState(get("state")),
     notes: get("notes").trim(),
   };
 }
