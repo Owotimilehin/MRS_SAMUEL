@@ -8,6 +8,7 @@ import { startSyncLoop } from "../sync/engine.js";
 import { useAuthUser } from "../lib/auth.js";
 import { useRailOpen } from "../lib/rail.js";
 import { RefreshAppButton } from "./RefreshAppButton.js";
+import { ThemeToggle } from "./ThemeToggle.js";
 import { BRANCH_NAV, parentVisible, activeParent } from "./branch-nav.js";
 import { useFailedOutbox } from "./FailedSalesBanner.js";
 
@@ -239,6 +240,7 @@ export function BranchShell({
             dead={sync.dead}
             lastPullAt={sync.lastPullAt}
           />
+          <ThemeToggle />
           <RefreshAppButton />
           {actions}
         </header>
