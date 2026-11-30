@@ -1260,7 +1260,7 @@ function BottleImage({ src, name, float }: { src: string | null | undefined; nam
           placeItems: "center",
           width: "100%",
           height: "100%",
-          background: "linear-gradient(160deg, var(--surface-soft), #fff)",
+          background: "linear-gradient(160deg, var(--surface-soft), var(--shell))",
           color: "var(--accent, #16794b)",
           fontWeight: 800,
           fontSize: 34,
