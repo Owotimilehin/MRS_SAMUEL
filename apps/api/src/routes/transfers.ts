@@ -801,9 +801,14 @@ export function transferRoutes(db: DbClient) {
         .from(stockTransferItem)
         .where(and(eq(stockTransferItem.id, itemId), eq(stockTransferItem.stockTransferId, id)));
       if (!it) throw new BusinessError("not_found", "transfer item not found", 404);
-      // Corrections are for counts already taken. Before receipt, the receive
-      // step itself would credit the branch a second time.
-      if (!["received", "received_with_variance", "completed"].includes(t.status)) {
+      // A received count only exists after receipt: correcting it earlier would
+      // credit the branch now and again when the receive step runs. The sent
+      // count can be corrected any time before the transfer is closed off.
+      const receivedStates = ["received", "received_with_variance", "completed"];
+      if (body.side === "received" && !receivedStates.includes(t.status)) {
+        throw new BusinessError("conflict", `cannot correct the received count while the transfer is ${t.status}`, 409);
+      }
+      if (t.status === "cancelled" || t.status === "rejected") {
         throw new BusinessError("conflict", `cannot adjust a transfer that is ${t.status}`, 409);
       }
       // Once the owner has settled a short/over line, its difference is already
