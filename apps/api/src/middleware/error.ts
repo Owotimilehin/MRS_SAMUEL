@@ -20,6 +20,12 @@ export const onError: ErrorHandler = (err, c: Context) => {
     );
   }
   if (err instanceof ZodError) {
+    // Field paths and rule codes only (never the values), so a rejected
+    // checkout can be diagnosed from the logs.
+    logger.warn(
+      { requestId, path: c.req.path, issues: err.issues.map((i) => ({ path: i.path.join("."), code: i.code })) },
+      "request failed validation",
+    );
     return c.json(
       {
         error: {

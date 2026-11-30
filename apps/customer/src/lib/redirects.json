@@ -1,0 +1,118 @@
+{
+  "source": "Google Search Console > Page indexing > Not found (404), read 23 Nov 2026. 54 URLs = these paths across http/https/www/non-www.",
+  "status": 301,
+  "ignore": [
+    "/cdn-cgi/l/email-protection (Cloudflare email obfuscation, harmless)"
+  ],
+  "redirects": [
+    {
+      "from": "/juices/pinecado-bliss",
+      "to": "/juices/pinecado"
+    },
+    {
+      "from": "/juices/guyabano-delight",
+      "to": "/juices/guyabano"
+    },
+    {
+      "from": "/juices/pineapple-juice",
+      "to": "/juices/pineapple"
+    },
+    {
+      "from": "/juices/orange-juice",
+      "to": "/juices/orange"
+    },
+    {
+      "from": "/juices/sunrise-blend",
+      "to": "/juices/sunrise"
+    },
+    {
+      "from": "/juices/crimson-garden-glow",
+      "to": "/juices/crimson-garden"
+    },
+    {
+      "from": "/juices/ginger-fireball",
+      "to": "/juices/ginger-spark"
+    },
+    {
+      "from": "/juices/immune-booster",
+      "to": "/juices/ginger-spark"
+    },
+    {
+      "from": "/juices/ultimate-detox",
+      "to": "/juices/pure-green"
+    },
+    {
+      "from": "/juices/watermelon-juice",
+      "to": "/juices/melongrape"
+    },
+    {
+      "from": "/juices/blood-booster",
+      "to": "/juices/crimson-elixir"
+    },
+    {
+      "from": "/juices/mrs-samuel-fruit-punch",
+      "to": "/juices/guava-punch"
+    },
+    {
+      "from": "/juices/nourish-blend",
+      "to": "/juices"
+    },
+    {
+      "from": "/juices/tropical-mango",
+      "to": "/juices"
+    },
+    {
+      "from": "/juices/pink-paradise",
+      "to": "/juices"
+    },
+    {
+      "from": "/juices/tropical-swirl",
+      "to": "/juices"
+    },
+    {
+      "from": "/subscription",
+      "to": "/shop",
+      "note": "point to a subscription page instead if it is relaunched"
+    },
+    {
+      "from": "/specials",
+      "to": "/shop"
+    },
+    {
+      "from": "/cart",
+      "to": "/shop",
+      "note": "the real cart route should also be noindex"
+    },
+    {
+      "from": "/month",
+      "to": "/shop",
+      "note": "also fix the links that produce this (task F7)"
+    },
+    {
+      "from": "/week",
+      "to": "/shop",
+      "note": "also fix the links that produce this (task F7)"
+    },
+    {
+      "from": "/blog/$slug",
+      "to": "/blog",
+      "note": "template bug, fix the link too (task F7)"
+    },
+    {
+      "from": "/juices/$id",
+      "to": "/juices",
+      "note": "template bug, fix the link too (task F7)"
+    },
+    {
+      "from": "/bulk-orders",
+      "to": "/events-juice-lagos",
+      "note": "page removed by owner, 24 Nov 2026"
+    },
+    {
+      "from": "/white-label",
+      "to": "/corporate",
+      "note": "page removed by owner, 24 Nov 2026"
+    }
+  ],
+  "approved": "Owner approved all targets on 24 Nov 2026."
+}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { track, trackCheckoutStep, currentGaIds, CURRENCY, type GaItem } from "@/lib/analytics";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -18,16 +19,19 @@ import { buildCheckoutLogPayload, type CheckoutStage } from "@/lib/checkout-log"
 import { safeRandomUuid } from "@/lib/uuid";
 import { asApiError } from "@/lib/api/client";
 import type { ApiDeliveryOption, ApiPlacedOrder } from "@/lib/api/types";
-import { NIGERIA_STATES } from "@/lib/nigeria-states";
+import { NIGERIA_STATES, normalizeState } from "@/lib/nigeria-states";
 import { scheduledIso, orderSchedule, type DeliveryWindow } from "@/lib/schedule";
 import { deliveryPromise, isImmediateSchedule } from "@/lib/availability-label";
 import { LIVE_COURIER_QUOTES } from "@/lib/flags";
 import type { Size } from "@/lib/visuals";
+import { webpSrc } from "@/lib/media";
 
 export const Route = createFileRoute("/checkout")({
   head: () => ({
     meta: [
       { title: "Checkout — Mrs. Samuel Fruit Juice" },
+      // Utility page: keep it out of search results.
+      { name: "robots", content: "noindex, nofollow" },
       { name: "description", content: "Complete your Mrs. Samuel juice order. Lagos delivery now or scheduled; nationwide arranged separately. Pay securely online." },
     ],
   }),
@@ -92,6 +96,20 @@ function Page() {
   const { branches, cart } = Route.useLoaderData();
   const search = Route.useSearch();
   const { items, subtotal, clear } = useCart();
+  const gaItems = (): GaItem[] =>
+    items.map((i) => ({ item_id: i.product.id, item_name: i.product.name, item_variant: i.size, price: i.unitPrice, quantity: i.qty }));
+  // GA4 begin_checkout (SEO F5): once per visit to this page, once the basket is known.
+  const checkoutTracked = useRef(false);
+  useEffect(() => {
+    if (checkoutTracked.current || items.length === 0) return;
+    checkoutTracked.current = true;
+    track("begin_checkout", {
+      currency: CURRENCY,
+      value: subtotal,
+      items: gaItems(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, subtotal]);
   // Route to the owner-selected online-fulfilment branch; fall back to the first
   // active branch when none is flagged (preserves prior behaviour).
   const branchId = (branches.find((b) => b.is_online_default) ?? branches[0])?.id ?? null;
@@ -128,7 +146,7 @@ function Page() {
   });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((p) => ({ ...p, [k]: v }));
 
-  const outsideLagos = form.state !== "Lagos";
+  const outsideLagos = normalizeState(form.state) !== "Lagos";
 
   // --- compute delivery schedule from cart lines ---
   const lineKinds = useMemo(
@@ -208,7 +226,7 @@ function Page() {
     let alive = true;
     setQuoting(true);
     const t = setTimeout(() => {
-      requestQuote({ data: { branch_id: branchId as string, dropoff_address: form.address, delivery_state: form.state } })
+      requestQuote({ data: { branch_id: branchId as string, dropoff_address: form.address, delivery_state: normalizeState(form.state) } })
         .then((q) => {
           if (!alive) return;
           setOptions(q.options);
@@ -349,7 +367,13 @@ function Page() {
     // navigation stalls on a flaky network — a manual "Continue to payment"
     // link appears; assign location.href on the next tick so the overlay paints
     // before the navigation freezes the page.
-    logStage("payment_redirect", { orderNumber: order.order_number });
+    // The GA ids ride on this log row so the worker can send the server-side
+    // purchase as the same visitor and session (apps/worker/src/ga4.ts).
+    logStage("payment_redirect", { orderNumber: order.order_number, response: currentGaIds() });
+    // GA4 step 3: sent before the basket is cleared and before leaving for OPay.
+    if (order.payment.redirect_url) {
+      trackCheckoutStep("add_payment_info", order.total_ngn, gaItems(), { payment_type: "opay" });
+    }
     clear();
     setRedirectTo({ url, trackUrl });
     setTimeout(() => { window.location.href = url; }, 50);
@@ -376,6 +400,12 @@ function Page() {
     setPlacing(true);
     setPlaceError(null);
     logStage("pressed");
+    // GA4 step 2 (details accepted, order being sent). Not on automatic retries.
+    if (!retry) {
+      trackCheckoutStep("add_shipping_info", subtotal, gaItems(), {
+        shipping_tier: normalizeState(form.state) === "Lagos" ? "lagos" : "outside_lagos",
+      });
+    }
 
     const phone = form.phone.replace(/[\s-]/g, "");
     const altPhone = form.altPhone.trim();
@@ -384,7 +414,7 @@ function Page() {
         data: {
           branch_id: branchId,
           delivery_fee_ngn: 0,
-          delivery_state: form.state,
+          delivery_state: normalizeState(form.state),
           ...(selectedOption && !outsideLagos ? { delivery_quote_id: selectedOption.id } : {}),
           // "As soon as possible" orders omit the window/schedule so the API
           // treats them as dispatch-now. A scheduled order sends the customer's
@@ -430,6 +460,10 @@ function Page() {
       if (err && (err.code === "conflict" || err.status === 422)) {
         // Stock/validation conflict — the API message explains (e.g. "only N left").
         message = `${err.message} Adjust your cart and try again.`;
+      } else if (err && err.code === "validation_failed" && err.message === "invalid request") {
+        // The API's generic schema error. Never show the raw words to a shopper.
+        message =
+          "We couldn't place your order with these details. Please check your name, phone, address and delivery state, then try again. If it keeps happening, order on WhatsApp and we'll sort it out.";
       } else {
         message = err ? err.message : "Something went wrong placing your order. Please try again.";
       }
@@ -529,7 +563,7 @@ function Page() {
                   <Field name="address" label="Delivery address" value={form.address} onChange={(v) => set("address", v)} placeholder="House no, street, area" className="sm:col-span-2" autoComplete="street-address" />
                   <label className="block sm:col-span-2">
                     <span className="block text-[11px] font-bold uppercase tracking-[0.18em] text-[color:var(--brand)]/55 mb-1.5">Delivery state</span>
-                    <select name="state" value={form.state} onChange={(e) => set("state", e.target.value)} className="w-full rounded-xl bg-[color:var(--cream)]/60 px-4 py-3 text-sm text-[color:var(--brand)] ring-1 ring-black/5 focus:ring-2 focus:ring-[color:var(--brand-orange)] focus:outline-none">
+                    <select name="state" autoComplete="address-level1" value={normalizeState(form.state)} onChange={(e) => set("state", normalizeState(e.target.value))} className="w-full rounded-xl bg-[color:var(--cream)]/60 px-4 py-3 text-sm text-[color:var(--brand)] ring-1 ring-black/5 focus:ring-2 focus:ring-[color:var(--brand-orange)] focus:outline-none">
                       {NIGERIA_STATES.map((s) => (<option key={s} value={s}>{s}</option>))}
                     </select>
                   </label>
@@ -674,7 +708,7 @@ function Page() {
               <div className="mt-5 space-y-3">
                 {lines.map((it) => (
                   <div key={it.key} className="flex items-start gap-3 text-sm">
-                    <div className="grid h-12 w-12 place-items-center rounded-lg shrink-0 bg-white/10">{it.image ? <img src={it.image} alt="" className="h-10 w-10 object-contain" /> : <span aria-hidden>🧃</span>}</div>
+                    <div className="grid h-12 w-12 place-items-center rounded-lg shrink-0 bg-white/10">{it.image ? <img src={webpSrc(it.image)} alt="" className="h-10 w-10 object-contain" /> : <span aria-hidden>🧃</span>}</div>
                     <div className="flex-1 min-w-0">
                       <div className="font-semibold truncate">{it.name}</div>
                       <div className="text-xs text-white/60">{it.size} · ×{it.qty}</div>
