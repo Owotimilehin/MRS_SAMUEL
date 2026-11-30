@@ -233,4 +233,64 @@ describe("transfer adjust + variance_note", () => {
     expect(payload["delta"]).toBe(1);
     expect(payload["reason"]).toBe("Found one extra on the back shelf");
   });
+  it("receive rejects the same line counted twice", async () => {
+    const { id, itemId } = await newDispatchedTransfer(10);
+    await call("PATCH", `/v1/transfers/${id}/arrive`);
+    const res = await call("PATCH", `/v1/transfers/${id}/receive`, {
+      items: [
+        { item_id: itemId, quantity_received: 10 },
+        { item_id: itemId, quantity_received: 10 },
+      ],
+    });
+    expect(res.status).toBe(422);
+  });
+
+  it("two receives at once credit the branch once", async () => {
+    const before = await call<{ data: Array<{ product_id: string; variant_id: string | null; balance: number }> }>(
+      "GET",
+      `/v1/stock/branch/${branch.id}`,
+    );
+    const beforeQty = stockBalance(before.body.data, product.id);
+    const { id, itemId } = await newDispatchedTransfer(6);
+    await call("PATCH", `/v1/transfers/${id}/arrive`);
+    const body = { items: [{ item_id: itemId, quantity_received: 6 }] };
+    const [a, b] = await Promise.all([
+      call("PATCH", `/v1/transfers/${id}/receive`, body),
+      call("PATCH", `/v1/transfers/${id}/receive`, body),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const after = await call<{ data: Array<{ product_id: string; variant_id: string | null; balance: number }> }>(
+      "GET",
+      `/v1/stock/branch/${branch.id}`,
+    );
+    expect(stockBalance(after.body.data, product.id)).toBe(beforeQty + 6);
+  });
+
+  it("the received count can't be corrected before the transfer is received", async () => {
+    const { id, itemId } = await newDispatchedTransfer(4);
+    const res = await call("PATCH", `/v1/transfers/${id}/items/${itemId}/adjust`, {
+      side: "received",
+      new_quantity: 4,
+      reason: "Trying to credit before arrival",
+    });
+    expect(res.status).toBe(409);
+  });
+
+  it("a line whose difference was settled can't be corrected again", async () => {
+    const { id, itemId } = await newDispatchedTransfer(8);
+    await call("PATCH", `/v1/transfers/${id}/arrive`);
+    await call("PATCH", `/v1/transfers/${id}/receive`, {
+      items: [{ item_id: itemId, quantity_received: 6, variance_reason: "damaged_in_transit" }],
+    });
+    const settled = await call("PATCH", `/v1/transfers/${id}/approve`, {
+      settlements: [{ item_id: itemId, settle: "loss" }],
+    });
+    expect(settled.status).toBe(200);
+    const res = await call("PATCH", `/v1/transfers/${id}/items/${itemId}/adjust`, {
+      side: "received",
+      new_quantity: 8,
+      reason: "Found the two bottles after all",
+    });
+    expect(res.status).toBe(409);
+  });
 });
