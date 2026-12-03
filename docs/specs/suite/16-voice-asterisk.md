@@ -117,8 +117,9 @@ Three rules shape the design:
 
 ### 3.1 The voice server
 
-- Droplet: 2 vCPU / 4 GB, Ubuntu 24.04 LTS, **LON1** (108 ms round trip to `sip.trunk.pressone.co`, measured 3 Dec 2026, no loss). A **Reserved IP**: it is the address on PressOne's allow list.
-- Separate from the shop server, which is shared with another business. A SIP server draws constant attack traffic.
+- Droplet: **1 vCPU / 2 GB** (`s-1vcpu-2gb`, $12 a month, about $14.40 with weekly backups), Ubuntu 24.04 LTS, **LON1** (108 ms round trip to `sip.trunk.pressone.co`, measured 3 Dec 2026, no loss). A **Reserved IP**: it is the address on PressOne's allow list.
+- Sizing: five calls at once in G.711 with no transcoding is a light load (a few percent of one core, under 500 MB with coturn, Caddy and the bridge). Resize up in place if call volume grows.
+- Separate from the shop server (owner approved, 3 Dec 2026). That server has the spare capacity, but it is shared with another business, it holds the shop database, and every suite deploy builds images on it, which would make live calls choppy. A SIP server also draws constant attack traffic.
 - DNS: `pbx.mrssamuel.com` and `turn.mrssamuel.com`, both to the Reserved IP.
 - Docker Compose with `network_mode: host` (audio uses a wide UDP port range).
 - Built from the repo: `infra/pbx/` holds `cloud-init.yml`, `docker-compose.yml`, the Asterisk config templates, `Caddyfile`, `turnserver.conf.tmpl`, the prompt audio and a `README.md` with rebuild steps. Rebuild from nothing in under 30 minutes.
@@ -494,8 +495,8 @@ Who does what:
 
 **Owner.**
 
-- **O1.** Approve the plan change (₦500,000 a year, paid up front; it replaces ₦53,750 a month) and the Droplet (about $29 a month).
-- **O2.** The daily spend cap for outbound calls on the PressOne policy. Suggested: ₦10,000 a day to start.
+- **O1.** Decided 3 Dec 2026: the owner will change the plan to Business annual (₦500,000) themselves; the Droplet is approved.
+- **O2.** Decided 3 Dec 2026: the daily spend cap for outbound calls starts at **₦5,000** (`daily_spend_limit_minor: 500000`), about four hours of calls a day at the top rate. Raise it in the PressOne policy if staff hit it.
 - **O3.** Opening hours, the ring order, and whether to start with a phone menu. Set in the suite; they do not block the build.
 - **O4.** Who records the greetings.
 
