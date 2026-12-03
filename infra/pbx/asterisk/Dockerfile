@@ -12,9 +12,16 @@
 #
 # The build refuses to run without a hash. No configuration values are baked
 # in: the entrypoint renders /etc/asterisk from templates at every start.
+#
+# This builds on the live shop server: compiling runs single-threaded at the
+# lowest CPU priority (nice 19, make -j1) so the shop stays responsive. The
+# first build takes a long time (expect 45 to 90 minutes); run it out of hours.
 
-ARG ASTERISK_VERSION=22.5.2
-ARG ASTERISK_SHA256=""
+# 22.12.0, released 5 Nov 2026. Hash checked on 3 Dec 2026 against both
+# downloads.asterisk.org (asterisk-22-current.sha256) and the GitHub release
+# asset digest; they matched.
+ARG ASTERISK_VERSION=22.12.0
+ARG ASTERISK_SHA256=f8b2ba98aac6c4ff3376bc0a2868bea6ed577ca684efb7ec739ae6e8ce6e35e2
 ARG DEBIAN_IMAGE=debian:bookworm-slim
 
 # ── Build ────────────────────────────────────────────────────────────────────
@@ -80,7 +87,7 @@ RUN make menuselect.makeopts \
       --disable BUILD_NATIVE \
       menuselect.makeopts
 
-RUN make -j"$(nproc)" \
+RUN nice -n 19 make -j1 \
  && make install DESTDIR=/staging \
  && find /staging -name '*.so*' -type f -exec strip --strip-unneeded {} + \
  && strip /staging/usr/sbin/asterisk
@@ -101,7 +108,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       libedit2 libjansson4 libxml2 libsqlite3-0 libuuid1 libssl3 libsrtp2-1 \
-      libncurses6 ca-certificates iproute2 mawk procps \
+      libncurses6 ca-certificates iproute2 mawk procps openssl \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 2000 asterisk \
  && useradd --system --uid 2000 --gid 2000 --home-dir /var/lib/asterisk \
@@ -110,7 +117,7 @@ RUN apt-get update \
 COPY --from=build /staging/ /
 
 RUN ldconfig \
- && mkdir -p /etc/asterisk /etc/asterisk/certs /var/lib/asterisk/sounds \
+ && mkdir -p /etc/asterisk /var/lib/asterisk/sounds /var/lib/asterisk/tls \
       /var/spool/asterisk/ms-fallback /var/spool/asterisk/recording \
       /var/log/asterisk /var/run/asterisk /var/cache/asterisk \
       /opt/asterisk/templates \

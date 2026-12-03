@@ -1,43 +1,55 @@
-# The voice server (`pbx`)
+# The voice stack (`pbx`)
 
-The phone line's own server. PressOne carries calls to and from the phone
-network; this server turns them into browser calls for the suite.
+The phone line's own software. PressOne carries calls to and from the phone
+network; this stack turns them into browser calls for the suite.
 Spec: [`docs/specs/suite/16-voice-asterisk.md`](../../docs/specs/suite/16-voice-asterisk.md).
 
 **Status: written, never built or run.** Docker is not available where this
-was written, so no image here has been built and nothing has been started.
-Expect to fix small things on first boot: the checklist at the end lists
-everything that can only be confirmed on a real server.
+was written, so no image has been built and nothing has been started. Expect
+small fixes on first start: the checklist at the end lists everything that
+can only be confirmed on the real server.
 
-## What runs here
+## Where it runs
 
-One DigitalOcean Droplet (Ubuntu 24.04, LON1, 2 vCPU / 4 GB), separate from
-the shop server, with a Reserved IP. Four containers, all on the host's
-network:
+On the **existing suite server** (owner decision), as its own Docker Compose
+project `pbx`, beside the suite's project `mrs-samuel` and another
+business's containers. It shares nothing with them: its own project name,
+images (`pbx-*:local`), volumes (`pbx_*`) and containers. A suite deploy
+(hard reset of `/opt/mrs-samuel` + the root compose file) never restarts it.
+Changes in this folder take effect only when the `pbx` project is brought up
+again.
 
-| Container | What it does | Listens on |
+| Container | What it does | Listens on (host network) |
 |---|---|---|
-| `asterisk` | Asterisk 22 LTS. Answers PressOne's SIP trunk, and staff browsers over WebSocket. Hands every call to the bridge. | 5061/tcp (TLS, PressOne only), 10000-20000/udp (audio), 127.0.0.1:8088 (HTTP: ARI and `/ws`) |
-| `bridge` | `apps/voice-bridge`: asks the suite API what to do with each call and drives Asterisk through ARI. | 127.0.0.1:8090 |
-| `coturn` | TURN relay for browsers on networks that block direct audio. | 3478/udp+tcp, 5349/tcp (TLS), relay 40000-44999/udp |
-| `caddy` | HTTPS. Publishes `/ws` and `/bridge/*`, and obtains the Let's Encrypt certificates the others use. | 80, 443/tcp |
+| `asterisk` | Asterisk 22 LTS. Answers PressOne's SIP trunk, and staff browsers over WebSocket. Hands every call to the bridge. | `0.0.0.0:5061/tcp` (SIP TLS, PressOne only by firewall + ACL), `10000-20000/udp` (audio), `127.0.0.1:8088` (HTTP: ARI and `/ws`) |
+| `bridge` | `apps/voice-bridge`: asks the suite API what to do with each call, drives Asterisk through ARI. | `127.0.0.1:8090`, `172.17.0.1:8090` (docker0, for the API container). Never public. |
+| `coturn` | TURN relay for browsers on networks that block direct audio. Plain TURN, no TLS. | `<PUBLIC_IP>:3478` udp+tcp, `127.0.0.1:3478`; relay `24000-28999/udp` |
+| `wsproxy` | Caddy, plain HTTP, publishes **only** `/ws` to the Cloudflare Tunnel (so `/ari` can never leak). | `127.0.0.1:8089` |
+
+Memory and CPU are capped per container (Asterisk 320 MB / 1 CPU, bridge
+224 MB / 0.75, coturn 64 MB / 0.5, wsproxy 48 MB / 0.25): about 640 MB in
+total, so the stack cannot starve the shop.
 
 ```
  Customer's phone
       |  phone network
  PressOne Signals SIP trunk
-      |  SIP over TLS :5061 (PressOne addresses only) + SRTP audio :10000-20000
-+-----v---------------------------- Voice Droplet (Reserved IP) -------------------+
-|  asterisk  <-- ARI 127.0.0.1:8088 -->  bridge (127.0.0.1:8090)                   |
-|     ^  ^                                   |  shared: spool, sounds, cache       |
-|     |  '-- 127.0.0.1:8088/ws --.           |                                     |
-|     |                    caddy :443  ------+-- /bridge/* (suite server IP only)   |
-|     |  audio (DTLS-SRTP)       |  /ws                                             |
-|  coturn :3478/:5349            |                                                  |
-+-----^--------------------------^-------------------------------------------------+
-      |  TURN (only if needed)   |  wss://PBX_DOMAIN/ws
- Staff browser (suite call bar, SIP.js)          Suite API ---- HTTPS, signed ----> /bridge/*
-                                                 (bridge ---- HTTPS, signed ----> SUITE_API_URL)
+      |  SIP over TLS :5061 (PressOne addresses only) + SRTP audio :10000-20000/udp
++-----v-------------------------- suite server (PUBLIC_IP on eth0) ---------------------+
+|                                                                                        |
+|  [pbx project]                                       [mrs-samuel project]              |
+|  asterisk <-- ARI 127.0.0.1:8088 --> bridge  <---------- api container                |
+|     ^    \                           127.0.0.1:8090      http://host.docker.internal:  |
+|     |     '-- 127.0.0.1:8088/ws      172.17.0.1:8090     8090/bridge  (signed)         |
+|     |            ^                       |                                              |
+|     |        wsproxy 127.0.0.1:8089      '--> http://127.0.0.1:3001 (suite API, signed) |
+|     |            ^                                                                     |
+|     |        cloudflared (host) <------ Cloudflare Tunnel <---- wss://<PBX_SIP_HOST>/ws |
+|  coturn <PUBLIC_IP>:3478                                                               |
++-----^-------------------------------------------------------------^-------------------+
+      | TURN (only if a browser needs it)                            | SIP over WSS
+      '------------------------ Staff browser (suite call bar, SIP.js)
+                                audio: DTLS-SRTP straight to <PUBLIC_IP>:10000-20000
 ```
 
 ## Files
@@ -45,295 +57,342 @@ network:
 | Path | What |
 |---|---|
 | `docker-compose.yml` | The four services plus a one-shot `volume-init` that sets folder owners. |
-| `asterisk/Dockerfile` | Builds Asterisk from the official tarball (version and SHA-256 pinned). |
+| `asterisk/Dockerfile` | Builds Asterisk 22.12.0 from the official tarball (SHA-256 pinned), single-threaded at low priority. |
 | `asterisk/conf/*.conf` | Asterisk config **templates**, rendered at every container start. |
-| `asterisk/entrypoint.sh` | Checks settings, renders the templates, waits for the certificate, starts Asterisk. |
+| `asterisk/entrypoint.sh` | Checks settings, makes the self-signed TLS certificate once, renders the templates, starts Asterisk. |
 | `asterisk/required-modules.txt` | Modules the build must produce (the build fails otherwise). |
 | `coturn/turnserver.conf.tmpl`, `coturn/coturn-entrypoint.sh` | coturn config template and its start script. |
-| `Caddyfile` | HTTPS routes. |
-| `cloud-init.yml` | First-boot setup of the Droplet. |
+| `Caddyfile` | wsproxy: `/ws` only, everything else 404. |
 | `env.example` | Every setting's name, with fake values. The real file is `/opt/pbx/.env`. |
-| `scripts/apply-firewall.sh` | ufw rules from `/opt/pbx/.env`. Idempotent. |
+| `ROOT-STEPS.md` | The one-time commands that need root (for the owner). |
+| `scripts/preflight.sh` | Read-only: ports free, docker0 address, suite API reachable, memory, clock. Run before the first start. |
 | `scripts/check.sh` | Read-only health summary. |
-| `scripts/sync-certs.sh` | Copies Caddy's certificates to Asterisk and coturn; reloads them. Run by a timer. |
-| `scripts/render-template.sh` | The template renderer used by both entrypoints. |
+| `scripts/apply-firewall.sh` | Adds/removes only our own tagged ufw rules (root). |
+| `scripts/relay-guard.sh` | iptables fence on the TURN relay (root). |
+| `scripts/render-template.sh`, `scripts/lib.sh` | Template renderer; helpers for the scripts. |
 | `sounds/` | Built-in prompts (`ms-*.wav`) and how to replace them. |
 
 `apps/voice-bridge/Dockerfile` (the bridge's image) lives with the bridge.
 
-### Layout the bridge relies on
+### What the bridge relies on
 
-| What | Path (same inside the `asterisk` and `bridge` containers) | Owner / mode |
+| What | Path (same in the `asterisk` and `bridge` containers) | Access |
 |---|---|---|
-| Built-in prompts (read-only, from `sounds/`) | `/var/lib/asterisk/sounds/ms/<voicePromptFile(id)>.wav`, played as `sound:ms/<voicePromptFile(id)>` | repo files |
-| Beep before voicemail | `/var/lib/asterisk/sounds/ms/ms-beep.wav` → `sound:ms/ms-beep` | repo file |
-| Converted greetings cache (bridge writes) | `/var/lib/asterisk/sounds/ms-cache/<name>.wav` → `sound:ms-cache/<name>` | 2001:2000, 2755 |
-| ARI recordings (Asterisk writes) | `/var/spool/asterisk/recording/<name>.wav` | 2000:2000, 2775 |
-| Fallback voicemails (Asterisk writes, bridge files and deletes) | `/var/spool/asterisk/ms-fallback/<uniqueid>-<caller>-<called>.wav` | 2000:2000, 2775 |
-| Bridge's own spool | `/var/spool/ms-bridge/pending/`, `/var/spool/ms-bridge/queue/` | 2001:2000, 2770 |
+| Built-in prompts (from `sounds/`) | `/var/lib/asterisk/sounds/ms/<voicePromptFile(id)>.wav` → `sound:ms/<voicePromptFile(id)>` | both read |
+| Beep before voicemail | `/var/lib/asterisk/sounds/ms/ms-beep.wav` → `sound:ms/ms-beep` (no stock `beep`: core sounds are not installed) | both read |
+| Converted greetings cache | `/var/lib/asterisk/sounds/ms-cache/<name>.wav` → `sound:ms-cache/<name>` | both read and write |
+| ARI recordings | `/var/spool/asterisk/recording/` | both read and write |
+| Fallback voicemails | `/var/spool/asterisk/ms-fallback/<uniqueid>-<caller>-<called>.wav` | both read and write |
+| Bridge's own spool | `/var/spool/ms-bridge/` (the bridge makes its own subfolders) | bridge only |
 
-Asterisk runs as uid/gid 2000 with umask 002, so its files are group-writable;
-the bridge runs as uid 2001 with group 2000 added. The fixed, non-secret paths
-are also passed to the bridge as environment variables in
-`docker-compose.yml` (`ARI_URL`, `ARI_APP`, `BRIDGE_HTTP_HOST`,
-`BRIDGE_HTTP_PORT`, `VOICE_SOUNDS_DIR`, `VOICE_SOUND_CACHE_DIR`,
-`ASTERISK_SOUNDS_ROOT`, `ASTERISK_RECORDING_DIR`, `ASTERISK_FALLBACK_DIR`,
-`BRIDGE_SPOOL_DIR`).
+Asterisk runs as uid/gid 2000 with umask 002; the bridge as uid 2001 with
+group 2000. Shared folders are group 2000 with the setgid bit, so either side
+can read, replace and delete the other's files.
 
-The dialplan's Stasis arguments: inbound `Stasis(msvoice,inbound,<called number>)`
-(the called number is also in the channel variable `MS_CALLED`); outbound
-`Stasis(msvoice,outbound)` from extension `call` in context `from-staff`.
+Fixed values passed to the bridge in `docker-compose.yml`: `ARI_URL`
+(`http://127.0.0.1:8088/ari`), `ARI_APP` (`msvoice`), `BRIDGE_HTTP_HOST`
+(`127.0.0.1,172.17.0.1`), `BRIDGE_HTTP_PORT` (`8090`), `VOICE_SOUNDS_DIR`,
+`VOICE_SOUND_CACHE_DIR`, `ASTERISK_SOUNDS_ROOT`, `ASTERISK_RECORDING_DIR`,
+`ASTERISK_FALLBACK_DIR`, `BRIDGE_SPOOL_DIR`, `TRUNK_ENDPOINT` (`signals`),
+`RING_TONE_ZONE` (`uk`), `FFMPEG_PATH` (`/usr/bin/ffmpeg`). From
+`/opt/pbx/.env`: `SUITE_API_URL` (`http://127.0.0.1:3001`),
+`VOICE_BRIDGE_SECRET`, `ARI_USERNAME`, `ARI_PASSWORD`, optional `LOG_LEVEL`.
 
-**Caddy does not strip `/bridge`.** The bridge receives `/bridge/credentials`,
-`/bridge/calls/<id>/redirect` and `/bridge/health` (and accepts the bare forms
-too). `/bridge/health` is open to anyone; every other `/bridge/*` path answers
-only the address in `SUITE_SERVER_IP` (everyone else gets 404).
+`172.17.0.1` is Docker's default bridge gateway (docker0), which is what
+`host.docker.internal` resolves to inside the suite API container (the root
+compose file maps it with `extra_hosts: host.docker.internal:host-gateway`).
+Check it with `ip -4 addr show docker0`; if it differs, change
+`BRIDGE_HTTP_HOST` in `docker-compose.yml`. Every container on this server
+can reach that address, including the other business's: the bridge answers
+nothing but `/health` without a valid signature.
 
-Staff logins the bridge creates through ARI (`u-<user id>`), for reference:
-endpoint `webrtc=yes`, `context=from-staff`, `disallow=all`, `allow=alaw,ulaw`,
+Dialplan: inbound `Stasis(msvoice,inbound,<called number>)`, called number
+also in channel variable `MS_CALLED`; outbound `Stasis(msvoice,outbound)`
+from extension `call` in context `from-staff`. The bridge can send an
+inbound caller to Asterisk's own voicemail with ARI `continue` to
+`fallback-voicemail`, `s`, `1`; that context plays the trouble message
+itself, so the bridge must not play it first. Only inbound channels should
+go there (an outbound staff channel should simply be hung up).
+
+Staff logins the bridge creates through ARI (`u-<user id>`): endpoint
+`webrtc=yes`, `context=from-staff`, `disallow=all`, `allow=alaw,ulaw`,
 `auth=u-<id>`, `aors=u-<id>`, `direct_media=no`; aor `max_contacts=3`,
-`remove_existing=yes`; auth `auth_type=userpass`, `username=u-<id>`,
-`password=<32 random characters>`. No `transport` needs to be set.
+`remove_existing=yes`; auth `auth_type=userpass`. No `transport` needed.
 
-## Rebuild from nothing
+## Bring it up (from nothing)
 
-Budget about 45 minutes the first time; most of it is Asterisk compiling
-(roughly 10 to 20 minutes on 2 vCPUs). Steps that cost money or touch DNS
-need the owner.
+The first Asterisk build compiles from source single-threaded at the lowest
+CPU priority, so the shop stays responsive: **it takes a long time (expect
+45 to 90 minutes). Start it out of hours.** Later starts reuse the image.
 
-0. **Once, in the repo: pin Asterisk.** In `asterisk/Dockerfile` set
-   `ASTERISK_VERSION` to the newest 22.x release and `ASTERISK_SHA256` to its
-   tarball's SHA-256, taken from
-   `downloads.asterisk.org/pub/telephony/asterisk/releases/asterisk-<version>.tar.gz.sha256`
-   and checked against the GitHub release page. The build refuses to run
-   while the hash is empty. Commit it through a PR.
-1. **Create the Droplet** (owner approves the cost): Ubuntu 24.04 LTS, LON1,
-   2 vCPU / 4 GB, weekly backups on, monitoring on. Paste `cloud-init.yml` as
-   User data after replacing `REPLACE_WITH_DEPLOY_SSH_PUBLIC_KEY` with the
-   deploy user's public key. Wait for the "base setup finished" line in the
-   console (about 5 minutes).
-2. **Reserved IP.** Create one in LON1 and assign it to the Droplet. Then on
-   the server: `sudo systemctl restart pbx-reserved-ip-egress` and check
-   `ip route show default` now goes `via 10.x.x.1 ... src 10.x.x.x` (the
-   anchor). This is what makes PressOne see our calls coming from the
-   Reserved IP.
-3. **DNS.** `A` records for `PBX_DOMAIN` and `TURN_DOMAIN` to the Reserved IP.
-   No `AAAA`. If the zone is on Cloudflare, both must be **DNS only (grey
-   cloud)**: Cloudflare's proxy cannot carry SIP, TURN or the audio.
-4. **DigitalOcean Cloud Firewall** (first layer; ufw is the second): attach
-   one to the Droplet with the same rules as `scripts/apply-firewall.sh`
-   (table at the top of that file). Add the 5061 rule once the PressOne
-   addresses are known (step 4 of the PressOne list below).
-5. **Get the code** (as `deploy`):
-   `git clone <repo URL> /opt/pbx/repo` using a read-only deploy key for this
-   server. Later updates: `cd /opt/pbx/repo && git pull`.
-6. **Place `/opt/pbx/.env`** (the owner, on the server; never through a chat or
-   a doc): `install -m 600 -o deploy -g deploy /dev/null /opt/pbx/.env`, then
-   fill every name in `env.example` with `nano /opt/pbx/.env`. Generate the
-   secrets on the server with `openssl rand -hex 32`. `VOICE_BRIDGE_SECRET`
-   and `TURN_SHARED_SECRET` must be the same values as on the suite server.
-   Until PressOne's addresses are known, the trunk values can be left as the
-   example's placeholders: Asterisk starts, the trunk simply never connects.
-7. **Start:** `cd /opt/pbx/repo/infra/pbx && docker compose up -d --build`.
-   Caddy gets the certificates within a minute or two; the `pbx-certs` timer
-   copies them over within 30 minutes, or run `sudo scripts/sync-certs.sh`
-   to do it now. Asterisk and coturn wait for them (their logs say so).
-8. **Firewall:** `sudo scripts/apply-firewall.sh` (run `--dry-run` first).
-   Re-run it whenever `PRESSONE_SIGNALLING_CIDRS` or `SSH_ALLOW_CIDRS` change.
-9. **Check:** `sudo scripts/check.sh`. Everything should be `OK`, except the
-   trunk until PressOne is set up.
-10. **Suite server:** set `VOICE_BRIDGE_URL=https://<PBX_DOMAIN>/bridge`,
-    `VOICE_BRIDGE_SECRET`, `PBX_WSS_URL=wss://<PBX_DOMAIN>/ws`,
-    `PBX_SIP_DOMAIN=<PBX_DOMAIN>`,
-    `TURN_URLS=turn:<TURN_DOMAIN>:3478,turns:<TURN_DOMAIN>:5349`,
-    `TURN_SHARED_SECRET` (spec 5.6), then restart the API.
+1. **Root steps (owner, once).** Follow [`ROOT-STEPS.md`](ROOT-STEPS.md):
+   the `/opt/pbx` folder and settings file, firewall openings, the relay
+   fence, optional fail2ban, clock check. PressOne's addresses are needed for
+   the 5061 opening; until they are known, fill the example values and re-run
+   the firewall step later.
+2. **Code.** Nothing to do: the normal deploy keeps `/opt/mrs-samuel` up to
+   date. The stack needs this folder from `master`.
+3. **Pre-flight (as `ops`):**
+   `sh /opt/mrs-samuel/infra/pbx/scripts/preflight.sh` — ports free,
+   docker0 is `172.17.0.1`, the suite API answers on `127.0.0.1:3001`.
+4. **Build and start (as `ops`, out of hours):**
+   ```sh
+   docker compose -p pbx -f /opt/mrs-samuel/infra/pbx/docker-compose.yml up -d --build
+   ```
+   Asterisk makes its self-signed TLS certificate on first start (kept in the
+   `pbx_asterisk-tls` volume).
+5. **Cloudflare Tunnel (browser agent, in Cloudflare Zero Trust, owner
+   watching).** Networks → Tunnels → the tunnel this server already runs →
+   Public hostnames → Add:
+   - Subdomain/domain: the value of `PBX_SIP_HOST` (e.g. `pbx` on the shop's domain)
+   - Service: type `HTTP`, URL `127.0.0.1:8089` (use `127.0.0.1`, not
+     `localhost`: wsproxy listens on IPv4 only)
+   - Additional settings: leave WebSockets on (the default); no access
+     policy (browsers must reach it without a Cloudflare login).
+   No secrets are involved. Nothing else on this server is published.
+6. **Suite settings (owner).** In the suite's own settings file:
+   `VOICE_BRIDGE_URL=http://host.docker.internal:8090/bridge`,
+   `VOICE_BRIDGE_SECRET` (same as here), `PBX_WSS_URL=wss://<PBX_SIP_HOST>/ws`,
+   `PBX_SIP_DOMAIN=<PBX_SIP_HOST>`,
+   `TURN_URLS=turn:<PUBLIC_IP>:3478?transport=udp,turn:<PUBLIC_IP>:3478?transport=tcp`,
+   `TURN_SHARED_SECRET` (same as here). The root compose file must give the
+   api service `extra_hosts: ["host.docker.internal:host-gateway"]`. Then
+   redeploy the suite.
+7. **Check (as `ops`):** `sh /opt/mrs-samuel/infra/pbx/scripts/check.sh`.
+   Everything should be `OK`, except the trunk until PressOne is set up.
 
-When settings in `/opt/pbx/.env` change: `docker compose up -d --force-recreate <service>`
+When `/opt/pbx/.env` changes:
+`docker compose -p pbx -f /opt/mrs-samuel/infra/pbx/docker-compose.yml up -d --force-recreate <service>`
 (a plain restart does not re-read the file). Recreating `asterisk` drops live
-calls: do it in a quiet hour.
+calls: quiet hours only.
+
+After a deploy that changed this folder (config templates, compose, bridge
+code): run the same `up -d --build` command, in a quiet hour if `asterisk`
+or `bridge` is rebuilt. Prompt files (`sounds/`) are mounted straight from
+the checkout and need no restart.
 
 ## PressOne Signals console (spec 3.4; once, by the owner or the browser agent)
 
-Needs the Business annual plan, Developer Mode, and an API key (spec 0.1).
+Needs the Business annual plan, Developer Mode and an API key (spec 0.1).
 
 1. **Outbound policy:** Nigeria only, `daily_spend_limit_minor` = the owner's
    cap (spec 15, O2), `concurrency` 5, `max_call_duration_seconds` 3600,
-   recording off (we record ourselves).
+   recording off.
 2. **Trunk:** `direction: both`, `auth_mode: ip_allow_list`,
-   `sources: ["<Reserved IP>/32"]`, `require_tls: true`,
-   `source_validation: strict`, one target `sip:<Reserved IP>:5061` transport
+   `sources: ["<PUBLIC_IP>/32"]`, `require_tls: true`,
+   `source_validation: strict`, one target `sip:<PUBLIC_IP>:5061` transport
    `tls`, `codecs: ["PCMA","PCMU"]`, `media_security: sdes_srtp_required`,
    `limits.concurrency: 5`, the policy above. Put the trunk's signalling name
    into `PRESSONE_TRUNK_FQDN`.
-3. **Route the number** to the trunk: only for the test in a quiet hour (spec
-   14, step 5).
-4. **Read `GET /platform/endpoints`:** signalling addresses into
-   `PRESSONE_SIGNALLING_CIDRS`, media addresses into `PRESSONE_MEDIA_CIDRS`.
-   Then `docker compose up -d --force-recreate asterisk`,
-   `sudo scripts/apply-firewall.sh`, and the same 5061 rule in the
-   DigitalOcean Cloud Firewall. These addresses can change: re-check them
-   when calls stop connecting.
+3. **Route the number** to the trunk only for the test in a quiet hour (spec 14).
+4. **`GET /platform/endpoints`:** signalling addresses into
+   `PRESSONE_SIGNALLING_CIDRS`, media into `PRESSONE_MEDIA_CIDRS`. Then
+   recreate `asterisk` and re-run the firewall step (ROOT-STEPS.md step 3,
+   and the cloud firewall). These addresses can change: re-check them when
+   calls stop connecting.
+
+### Our TLS certificate on 5061 is self-signed
+
+There is no public certificate for SIP on this server (no web server of ours
+on 80/443). Asterisk makes a self-signed one, naming `PBX_SIP_HOST` and
+`PUBLIC_IP`, valid 10 years. **Whether PressOne accepts it when they connect
+to us is unknown: test it on the first inbound call.** If they refuse it, in
+this order:
+
+- **(a) A Let's Encrypt certificate by DNS-01** (not built). A small job
+  (for example `lego` or `certbot-dns-cloudflare` in a container, run by
+  `ops` on a timer) proves ownership of `PBX_SIP_HOST` through a Cloudflare
+  API token limited to **Zone → DNS → Edit on that one zone**, stored in
+  `/opt/pbx/.env`. It writes `pbx.crt` (full chain) and `pbx.key` into the
+  `pbx_asterisk-tls` volume (the entrypoint then leaves them alone) and runs
+  `asterisk -rx "module reload res_pjsip.so"` after each renewal (every
+  60 days). `PBX_SIP_HOST` would need a DNS-only (grey cloud) A record to
+  `PUBLIC_IP`, separate from the tunnel hostname, and PressOne's target
+  would use that name instead of the IP.
+- **(b) The trunk without TLS**: UDP 5060 restricted to PressOne's signalling
+  addresses (firewall and the Asterisk ACL), PressOne `require_tls: false`,
+  `media_security` plain RTP, and `media_encryption = no` on the `signals`
+  endpoint. Calls between PressOne and us would then cross the internet
+  unencrypted. Owner decision.
+
+Our own check of **PressOne's** certificate when we call out
+(`verify_server = yes`) is separate and stays on.
 
 ## Rotating secrets
 
-Do each in a quiet hour. Generate new values on the server (`openssl rand -hex 32`).
+Quiet hours. Make new values on the server (`openssl rand -hex 32`).
 
 | Secret | Where | Steps | Effect |
 |---|---|---|---|
-| `VOICE_BRIDGE_SECRET` | both servers | Change it on both, then `docker compose up -d --force-recreate bridge` here and restart the API there. | Calls in progress continue (the bridge waits for them before stopping); new calls fail during the gap between the two changes. |
-| `TURN_SHARED_SECRET` | both servers | Change on both, `docker compose up -d --force-recreate coturn` here, restart the API there. | Browsers using TURN lose audio on calls in progress; new tokens work at once. |
-| `ARI_PASSWORD` (and `ARI_USERNAME`) | here only | Change it, then `docker compose up -d --force-recreate asterisk bridge`. | Drops live calls (Asterisk restarts). |
-| Deploy SSH key | here | Edit `~deploy/.ssh/authorized_keys`. | None. |
+| `VOICE_BRIDGE_SECRET` | here and the suite's settings | Change both, recreate `bridge` here, redeploy/restart the suite API. | Calls in progress continue; new calls fail between the two changes. |
+| `TURN_SHARED_SECRET` | here and the suite's settings | Change both, recreate `coturn`, restart the suite API. | Relayed browsers lose audio on live calls; new tokens work at once. |
+| `ARI_PASSWORD` / `ARI_USERNAME` | here only | Change, recreate `asterisk` and `bridge`. | Drops live calls. |
+| SIP TLS certificate | the `pbx_asterisk-tls` volume | Delete `pbx.crt` and `pbx.key` in it, recreate `asterisk`. | New self-signed certificate; PressOne may need to re-accept it. |
 
 Staff SIP passwords are minted per session by the bridge and expire within
-the hour: nothing to rotate. If a secret value ever appears in a chat, a doc
-or a log, rotate it.
+the hour. If a secret value ever appears in a chat, a doc or a log, rotate it.
 
 ## Replacing a prompt with a staff recording
 
 See [`sounds/README.md`](sounds/README.md): WAV, 8000 Hz, 16-bit, mono, same
-file name; merge, then `git pull` on the server. No restart needed.
+file name. Once merged and deployed, the next call uses it (no restart).
 
 ## Logs
 
-| What | How |
+| What | How (as `ops`; `C="docker compose -p pbx -f /opt/mrs-samuel/infra/pbx/docker-compose.yml"`) |
 |---|---|
-| Bridge (JSON) | `docker compose logs -f bridge` |
-| Caddy, coturn | `docker compose logs -f caddy` / `coturn` |
-| Asterisk | `/opt/pbx/logs/asterisk/messages.log` (rotated daily, 14 days) |
-| Asterisk security events | `/opt/pbx/logs/asterisk/security.log` (fail2ban reads it) |
-| Asterisk live console | `docker compose exec asterisk asterisk -rvvv` (`exit` to leave; never `core stop`) |
-| SIP messages, for debugging | in the console: `pjsip set logger on` … `pjsip set logger off`. This shows phone numbers: switch it off afterwards. |
-| Bans | `sudo fail2ban-client status asterisk-security`; unban with `sudo fail2ban-client set asterisk-security unbanip <address>` |
-| Firewall | `sudo ufw status numbered` |
-| Container logs | capped at 5 × 10 MB per container |
+| Bridge (JSON), coturn, wsproxy | `$C logs -f bridge` (or `coturn`, `wsproxy`) |
+| Asterisk | `$C exec asterisk tail -f /var/log/asterisk/messages.log` |
+| Asterisk security events | `$C exec asterisk tail -f /var/log/asterisk/security.log` |
+| Asterisk live console | `$C exec asterisk asterisk -rvvv` (`exit` to leave; never `core stop`) |
+| SIP messages, for debugging | in the console: `pjsip set logger on` … `pjsip set logger off` (shows phone numbers; switch it off afterwards) |
+| Resource use | `docker stats $($C ps -q)` |
+
+Container logs are capped at 5 × 10 MB each. Asterisk's own files are not
+rotated automatically; at a few calls a day they grow slowly. To rotate:
+`$C exec asterisk asterisk -rx "logger rotate"` (old copies become `.0`,
+`.1`, …; delete old ones with `$C exec asterisk sh -c 'rm /var/log/asterisk/*.log.[1-9]*'`).
+Check the volume's size now and then: `$C exec asterisk du -sh /var/log/asterisk`.
 
 ## After an Asterisk upgrade
 
 1. Change `ASTERISK_VERSION` and `ASTERISK_SHA256` together (see the top of
-   `asterisk/Dockerfile`). Read the release's `UPGRADE.txt` / ChangeLog for
-   anything about PJSIP, ARI, `res_pjsip` options, `rtp.conf` or sorcery.
-2. `docker compose build asterisk` and look for "Modules missing from the build".
-3. In a quiet hour: `docker compose up -d asterisk`, then the bridge reconnects.
-4. `docker compose exec asterisk asterisk -rx "core show version"`; then look
-   in `messages.log` for `WARNING`/`ERROR` lines about unknown options
-   (an unknown option makes PJSIP skip that whole object).
-5. `sudo scripts/check.sh`, then one inbound and one outbound test call, and
-   one browser registration (staff login created through ARI).
+   `asterisk/Dockerfile`). Read the release's upgrade notes for PJSIP, ARI,
+   `rtp.conf` and sorcery changes.
+2. Out of hours: `$C build asterisk` and look for "Modules missing from the build".
+3. Quiet hour: `$C up -d asterisk`; the bridge reconnects by itself.
+4. `$C exec asterisk asterisk -rx "core show version"`; look in
+   `messages.log` for `WARNING`/`ERROR` about unknown options (an unknown
+   option makes PJSIP skip the whole object).
+5. `sh scripts/check.sh`, then one inbound and one outbound test call and
+   one browser registration.
+
+## Moving to its own server later
+
+The stack is portable; what changes:
+
+- **PressOne:** the trunk's `sources` allow list and its target
+  `sip:<new IP>:5061`, and `PUBLIC_IP` here.
+- **Tunnel:** the public hostname for `PBX_SIP_HOST` must point at the new
+  server's wsproxy (that server runs its own `cloudflared`, or gets Caddy with
+  automatic HTTPS again, as in this folder's first version in git history).
+- **TURN:** the suite's `TURN_URLS` point at the new address.
+- **Bridge address:** the suite's `VOICE_BRIDGE_URL` becomes an HTTPS URL on
+  the new server (and the bridge must then be published and limited to the
+  suite server's address).
+- **Here:** run `ROOT-STEPS.md` "Undo".
 
 ---
 
-## First boot: test checklist
+## First start: test checklist
 
-Work through these on the first real server and tick them off in the PR or
-handoff note. Items marked **(fallback)** say what to change if the check
-fails.
+Tick these off on the real server, in the PR or a handoff note. **(fallback)**
+says what to change if a check fails.
 
 **Open items from the spec (section 15)**
 
-- [ ] **D1. ARI creates staff logins.** With `sorcery.conf` as shipped, the
-  bridge's `PUT /ari/asterisk/config/dynamic/res_pjsip/{auth,aor,endpoint}/u-<id>`
-  succeeds; `pjsip show endpoint u-<id>` shows it; a browser registers with
-  it; `DELETE` removes it. **(fallback)** PJSIP realtime in a small SQLite file
+- [ ] **D1. ARI creates staff logins.** With `sorcery.conf` as shipped,
+  `PUT /ari/asterisk/config/dynamic/res_pjsip/{auth,aor,endpoint}/u-<id>`
+  succeeds; `pjsip show endpoint u-<id>` shows it; a browser registers;
+  `DELETE` removes it. **(fallback)** PJSIP realtime in a small SQLite file
   written by the bridge (needs `res_config_sqlite3` built and loaded).
-- [ ] **D2. Early media on outbound calls.** A staff member calling a mobile
-  hears the real ringing from PressOne before the answer.
-- [ ] **D3. Call quality from Lagos on mobile data** (MTN, Airtel, Glo).
-  Decide whether to add Opus on the browser leg (`allow=opus,alaw,ulaw` on
-  staff endpoints and `codec_opus`, which is a separate binary download).
+- [ ] **D2. Early media on outbound calls:** a staff member calling a mobile
+  hears PressOne's real ringing before the answer.
+- [ ] **D3. Call quality from Lagos on mobile data** (MTN, Airtel, Glo);
+  decide whether to add Opus on the browser leg.
 
 **Build and start**
 
-- [ ] The Asterisk version in the Dockerfile exists and its hash is pinned.
-- [ ] The menuselect category names used in the Dockerfile are accepted and
-  every module in `required-modules.txt` builds.
-- [ ] `docker compose config` accepts `env_file` entries with `required:`
-  (needs Docker Compose 2.24 or newer).
+- [ ] The Asterisk build finishes on the shop server without the shop
+  slowing noticeably (watch `docker stats` and the shop's response times).
+  The pinned hash matches.
+- [ ] The menuselect category names in the Dockerfile are accepted and every
+  module in `required-modules.txt` builds. The bundled pjproject download
+  works during the build.
 - [ ] Image tags exist: `coturn/coturn:4.6.3`, `caddy:2.10-alpine`,
   `alpine:3.20`, `node:22-alpine`. Then pin each by digest.
-- [ ] `pnpm-lock.yaml` includes `apps/voice-bridge` (the bridge image uses
-  `--frozen-lockfile`).
-- [ ] `volume-init` sets the owners in the table above (`ls -ln` inside the
-  containers); the bridge can delete a file Asterisk wrote in `ms-fallback/`.
-- [ ] Asterisk starts with no `WARNING` about an unknown option in
-  `pjsip.conf`, `rtp.conf`, `http.conf`, `ari.conf` or `logger.conf`. Options
-  to look at in particular: `unidentified_request_*` and
-  `endpoint_identifier_order` in `[global]`, `allow_reload` on the transports,
-  `ice_deny`/`ice_permit`/`ice_host_candidate` in `rtp.conf`, empty
-  `servername` in `http.conf`, `verbose(3)` in `logger.conf`.
-- [ ] `module show` lists only what `modules.conf` loads; no `chan_sip`, no
-  AMI.
+- [ ] `pnpm-lock.yaml` includes `apps/voice-bridge` (`--frozen-lockfile`).
+- [ ] `volume-init` sets the owners above (`ls -ln` inside both containers);
+  the bridge can delete a file Asterisk wrote in `ms-fallback/` and Asterisk
+  can play a file the bridge wrote in `ms-cache/`.
+- [ ] The memory caps hold under a real call with recording and the ffmpeg
+  join (`docker stats`); raise the bridge's cap if ffmpeg is killed.
+- [ ] Asterisk starts with no `WARNING` about an unknown option. Look in
+  particular at `unidentified_request_*` and `endpoint_identifier_order` in
+  `[global]`, `allow_reload` on the transports,
+  `ice_deny`/`ice_permit` in `rtp.conf`, empty `servername` in `http.conf`,
+  `verbose(3)` in `logger.conf`.
+- [ ] `module show` lists only what `modules.conf` loads; no `chan_sip`, no AMI.
+- [ ] coturn starts as uid 2002 (the image's files are readable by that
+  user) and binds only `PUBLIC_IP` and `127.0.0.1`.
+- [ ] wsproxy (Caddy) starts as uid 2003 with its data in `/tmp`.
 
-**Network and certificates**
+**Network**
 
-- [ ] `pbx-reserved-ip-egress` sets the default route through the anchor and
-  writes `/opt/pbx/host.env`; outgoing traffic is seen outside as the
-  Reserved IP (PressOne accepts our INVITEs under `source_validation: strict`).
-- [ ] Caddy obtains both certificates (RSA); `sync-certs.sh` finds them under
-  `/opt/pbx/caddy-data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/`.
-- [ ] Certificate renewal: after a renewal (or by copying an older
-  certificate in and running `sync-certs.sh`), Asterisk serves the new
-  certificate after `module reload res_pjsip.so` thanks to `allow_reload`.
-  **(fallback, automatic)** the script asks for `core restart when convenient`.
-- [ ] coturn picks up a new certificate on SIGUSR2 (or exits and is restarted
-  by Docker, which also works).
-- [ ] `verify_server = yes`: outbound TLS to PressOne verifies their
-  certificate. **(fallback)** `verify_server = no` in `pjsip.conf` and tell
-  the owner (weaker: an attacker on the path could pose as PressOne).
+- [ ] Self-signed certificate: PressOne's servers complete TLS to our 5061
+  on the first inbound call. **(fallback)** (a) then (b) in "Our TLS
+  certificate" above.
+- [ ] `verify_server = yes`: our outbound TLS to PressOne verifies their
+  certificate. **(fallback)** `verify_server = no` on `transport-tls` and
+  tell the owner (an attacker on the path could then pose as PressOne).
 - [ ] PressOne answers our `OPTIONS` (qualify): `pjsip show contacts` shows
-  the trunk `Avail`. **(fallback)** `qualify_frequency = 0` on the `signals`
-  AOR, otherwise Asterisk may treat the trunk as unreachable and refuse
-  outbound calls; the bridge's `/health` trunk flag then needs another source.
-- [ ] The `acl-sip-sources` ACL does not block PressOne (requests from every
-  signalling address are accepted) nor browsers (via 127.0.0.1).
-- [ ] Browsers register through `wss://PBX_DOMAIN/ws` with the transport
-  declared as `protocol = wss` while Asterisk itself speaks plain WS behind
-  Caddy. **(fallback)** add a second transport `transport-ws` with
+  the trunk `Avail`. **(fallback)** `qualify_frequency = 0` on the
+  `signals` AOR (otherwise Asterisk may refuse outbound calls to an
+  "unreachable" trunk); the bridge's trunk health flag then needs another
+  source.
+- [ ] The `acl-sip-sources` ACL lets PressOne (each signalling address) and
+  browsers (127.0.0.1 via wsproxy) in.
+- [ ] **Tunnel WebSocket:** `wss://<PBX_SIP_HOST>/ws` upgrades (check.sh
+  sends a test upgrade). A registered browser stays registered for an hour
+  with no calls: Cloudflare closes WebSockets that carry no traffic for
+  about 100 seconds, so the browser phone must send SIP.js keepalives
+  (`keepAliveInterval`, e.g. 30 s) and re-register on a dropped socket.
+  Asterisk's side (`session_inactivity` in `http.conf`) must not close it
+  first either.
+- [ ] The transport declared `protocol = wss` works while Asterisk itself
+  speaks plain WS behind wsproxy. **(fallback)** add a `transport-ws` with
   `protocol = ws`.
-- [ ] ICE: the SDP Asterisk sends a browser has one host candidate, the
-  Reserved IP. Audio flows both ways on office Wi-Fi.
-- [ ] TURN: with the browser forced to relay (`iceTransportPolicy: "relay"`),
-  audio flows. This needs coturn's relay to reach Asterisk at the Reserved
-  IP from inside the same Droplet. **(fallback)** if DigitalOcean does not
-  loop that traffic back, add the Reserved IP to the loopback interface
-  (`ip addr add <Reserved IP>/32 dev lo`, made persistent in the egress
-  service), so it is delivered locally.
-- [ ] SIP over TLS from an address outside PressOne's list gets no answer
-  (firewall), and nothing listens on 5060.
-- [ ] `fail2ban-regex /opt/pbx/logs/asterisk/security.log /etc/fail2ban/filter.d/asterisk-security.conf`
-  matches real failed-login lines (provoke one from a test browser with a
-  wrong password; 127.0.0.1 is never banned, see below).
+- [ ] ICE: the SDP Asterisk sends a browser has one host candidate,
+  `PUBLIC_IP` (no 172.x Docker address). Audio flows both ways.
+- [ ] TURN: a browser forced to relay (`iceTransportPolicy: "relay"`) gets
+  audio both ways over UDP and over TCP 3478, with the relay guard
+  (ROOT-STEPS step 4) in place. A relay attempt to another port on
+  `PUBLIC_IP` is rejected.
+- [ ] The relay guard's OUTPUT jump survives `ufw reload` and a reboot.
+- [ ] **The suite API container reaches the bridge:**
+  `docker exec <api container> wget -qO- http://host.docker.internal:8090/bridge/health`
+  answers (check.sh does this). Needs `extra_hosts` in the root compose
+  file, the bridge listening on `172.17.0.1`, and, with ufw active, the
+  `pbx-bridge-docker` rule. If the API's network is outside
+  172.16.0.0/12 (Docker can hand out 192.168.x ranges), widen that rule.
+- [ ] Nothing new listens on a public address except 5061 and 3478; 5060
+  stays closed; a SIP scan from outside gets no answer.
+- [ ] fail2ban (if set up): `fail2ban-regex` on the volume's `security.log`
+  matches a deliberately failed login.
 
 **Calls**
 
 - [ ] P5: the called number format PressOne sends matches the dialplan
-  pattern `_[+0-9].` (with or without `+`). Otherwise the call is refused
-  with 404 before reaching the bridge: add a pattern for the actual format.
-- [ ] Inbound call reaches the bridge (`StasisStart` with args
-  `inbound,<number>`), outbound from a browser reaches it with `outbound`.
-- [ ] Built-in prompts play from the subfolder: `Playback(ms/ms-trouble)` and
-  ARI `sound:ms/ms-trouble`; cached greetings as `sound:ms-cache/<name>`.
-- [ ] Bridge stopped: an inbound call hears the trouble message and the beep,
-  a recording appears in `ms-fallback/` with the documented name, and the
-  bridge files it when restarted (spec 13).
+  pattern `_[+0-9].`; otherwise calls are refused with 404 before reaching
+  the bridge: add a pattern for the real format.
+- [ ] Inbound reaches the bridge (`StasisStart` args `inbound,<number>`),
+  outbound from a browser with `outbound`.
+- [ ] Prompts play from the subfolder: `Playback(ms/ms-trouble)` and
+  `sound:ms/ms-trouble`; cached greetings as `sound:ms-cache/<name>`.
+- [ ] Bridge stopped: an inbound call hears the trouble message and the
+  beep, a file with the documented name appears in `ms-fallback/`, and the
+  bridge files it when restarted (spec 13). The same via ARI `continue`.
 - [ ] `transmit_silence = yes` does not upset the browsers or PressOne.
-- [ ] A SIP scan from outside gets no answer (spec 13).
 
 ## Known limits and notes
 
-- **Every container receives every value in `/opt/pbx/.env`** (Compose
+- **Every container gets every value in `/opt/pbx/.env`** (Compose
   `env_file`). The Asterisk and coturn entrypoints unset the secrets before
-  starting their programs (they only need them to render their config);
-  Caddy and the bridge keep the whole set in their environment. A stricter
-  split (one file per service) is a possible later hardening.
-- **fail2ban cannot ban browsers' attackers by address**: browser logins all
-  arrive through Caddy as 127.0.0.1, which is never banned (it would cut off
-  every staff phone). Staff passwords are 32 random characters and last an
-  hour, which makes guessing hopeless anyway.
-- **Asterisk restarts lose staff logins** (they live in memory by design).
-  The bridge re-creates a login when the browser next fetches a token; a
-  browser whose registration fails should fetch a new token.
-- **Caddy runs as root inside its container** with every capability dropped
-  except binding ports 80/443.
-- Docker's host networking means ufw sees all traffic directly: no Docker
-  rule bypasses it.
+  starting their programs; the bridge keeps the set. wsproxy gets none.
+- **fail2ban cannot ban browsers' attackers by address**: browser logins
+  arrive through the tunnel as 127.0.0.1, which is never banned. Staff
+  passwords are 32 random characters and last an hour.
+- **Asterisk restarts lose staff logins** (in memory by design). A browser
+  whose registration fails should fetch a new token.
+- With host networking, nothing is published through Docker, so Docker's own
+  firewall rules do not bypass ufw for this stack.

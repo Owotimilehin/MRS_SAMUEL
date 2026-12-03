@@ -1,23 +1,25 @@
 #!/bin/sh
-# Asterisk container start: check the settings, render /etc/asterisk from the
-# templates, wait for the TLS certificate, then run Asterisk in the foreground.
-# Runs as the asterisk user (uid 2000). Never prints a secret's value.
+# Asterisk container start: check the settings, make the TLS certificate if
+# there is none yet, render /etc/asterisk from the templates, then run
+# Asterisk in the foreground. Runs as the asterisk user (uid 2000).
+# Never prints a secret's value.
 set -eu
 
 TEMPLATES=/opt/asterisk/templates
 CONF=/etc/asterisk
-CERT=/etc/asterisk/certs/pbx.crt
-KEY=/etc/asterisk/certs/pbx.key
+TLS_DIR=/var/lib/asterisk/tls        # a named volume: survives rebuilds
+CERT=$TLS_DIR/pbx.crt
+KEY=$TLS_DIR/pbx.key
 
 die() { echo "asterisk-entrypoint: $*" >&2; exit 1; }
 log() { echo "asterisk-entrypoint: $*"; }
 
 # Group-writable files, so the bridge (group 2000) can move and delete
-# recordings and fallback voicemails in the shared spool.
+# recordings, fallback voicemails and cached greetings in the shared folders.
 umask 0002
 
 # ── Settings ────────────────────────────────────────────────────────────────
-for name in PUBLIC_IP PBX_DOMAIN PRESSONE_TRUNK_FQDN PRESSONE_SIGNALLING_CIDRS \
+for name in PUBLIC_IP PBX_SIP_HOST PRESSONE_TRUNK_FQDN PRESSONE_SIGNALLING_CIDRS \
             ARI_USERNAME ARI_PASSWORD; do
   eval "val=\${$name:-}"
   [ -n "$val" ] || die "$name is not set in /opt/pbx/.env"
@@ -28,7 +30,7 @@ cidr_re='^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$'
 host_re='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
 
 printf '%s' "$PUBLIC_IP" | grep -Eq "$ipv4_re" || die "PUBLIC_IP must be an IPv4 address"
-printf '%s' "$PBX_DOMAIN" | grep -Eq "$host_re" || die "PBX_DOMAIN must be a host name"
+printf '%s' "$PBX_SIP_HOST" | grep -Eq "$host_re" || die "PBX_SIP_HOST must be a host name"
 printf '%s' "$PRESSONE_TRUNK_FQDN" | grep -Eq "$host_re" || die "PRESSONE_TRUNK_FQDN must be a host name"
 printf '%s' "$ARI_USERNAME" | grep -Eq '^[A-Za-z0-9_]{3,32}$' || die "ARI_USERNAME: 3 to 32 letters, digits or _"
 [ "$ARI_USERNAME" != "general" ] || die "ARI_USERNAME cannot be 'general'"
@@ -49,23 +51,45 @@ for cidr in $(printf '%s' "$PRESSONE_SIGNALLING_CIDRS" | tr ',' ' '); do
 done
 [ -n "$PRESSONE_IDENTIFY_MATCHES" ] || die "PRESSONE_SIGNALLING_CIDRS has no entries"
 
-# The local address our outgoing traffic uses. On a Droplet whose default
-# route goes through the Reserved IP's anchor gateway (cloud-init sets this
-# up), it is the anchor address, which the outside world sees as PUBLIC_IP.
-# The boot service writes it to /opt/pbx/host.env; otherwise read it from the
-# routing table ("ip route get" sends nothing).
-if [ -z "${LOCAL_EGRESS_IP:-}" ]; then
-  LOCAL_EGRESS_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
-fi
+# ICE: offer browsers exactly one host candidate, the public address. The
+# server's other addresses (Docker bridges, a private VPC address) are
+# excluded. "ip route get" reads the routing table; it sends nothing.
+LOCAL_EGRESS_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
 [ -n "$LOCAL_EGRESS_IP" ] || die "could not work out the local egress address (no default route?)"
-printf '%s' "$LOCAL_EGRESS_IP" | grep -Eq "$ipv4_re" || die "LOCAL_EGRESS_IP must be an IPv4 address"
 RTP_ICE_LINES="; Rendered at start. Local egress address: ${LOCAL_EGRESS_IP}${nl}"
 RTP_ICE_LINES="${RTP_ICE_LINES}ice_deny = 0.0.0.0/0${nl}ice_permit = ${LOCAL_EGRESS_IP}/32${nl}"
 if [ "$LOCAL_EGRESS_IP" != "$PUBLIC_IP" ]; then
+  # Only when the server sits behind 1:1 NAT (not the case on the suite server).
   RTP_ICE_LINES="${RTP_ICE_LINES}ice_host_candidate = ${LOCAL_EGRESS_IP} => ${PUBLIC_IP}${nl}"
   log "ICE: advertising ${PUBLIC_IP} for local ${LOCAL_EGRESS_IP}"
 fi
 export PRESSONE_IDENTIFY_MATCHES PRESSONE_ACL_PERMITS RTP_ICE_LINES
+
+# ── TLS certificate for SIP on 5061 ─────────────────────────────────────────
+# Self-signed, made once and kept in the asterisk-tls volume, so PressOne
+# sees the same certificate across restarts and rebuilds. To use a real
+# certificate later, put pbx.crt (full chain) and pbx.key in that volume;
+# this step then leaves them alone. Delete both files to make a new one.
+if [ ! -s "$CERT" ] || [ ! -s "$KEY" ]; then
+  log "no TLS certificate yet: making a self-signed one for ${PBX_SIP_HOST} / ${PUBLIC_IP} (10 years)"
+  ( umask 0077
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+      -subj "/CN=${PBX_SIP_HOST}" \
+      -addext "subjectAltName=DNS:${PBX_SIP_HOST},IP:${PUBLIC_IP}" \
+      -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
+      -addext "extendedKeyUsage=serverAuth,clientAuth" \
+      -keyout "$KEY.new" -out "$CERT.new" 2>/dev/null
+    mv "$KEY.new" "$KEY"
+    mv "$CERT.new" "$CERT" )
+fi
+chmod 0600 "$KEY"
+chmod 0644 "$CERT"
+openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null 2>&1 \
+  || die "the TLS certificate in $TLS_DIR has expired: delete pbx.crt and pbx.key in the asterisk-tls volume to make a new one"
+if ! openssl x509 -in "$CERT" -noout -ext subjectAltName 2>/dev/null | grep -Fq "IP Address:${PUBLIC_IP}"; then
+  log "WARNING: the TLS certificate does not name ${PUBLIC_IP}; if PUBLIC_IP changed, delete pbx.crt and pbx.key in the asterisk-tls volume and restart"
+fi
+log "TLS certificate valid until $(openssl x509 -in "$CERT" -noout -enddate | cut -d= -f2)"
 
 # ── Render ──────────────────────────────────────────────────────────────────
 RENDER_VARS="PUBLIC_IP PRESSONE_TRUNK_FQDN PRESSONE_IDENTIFY_MATCHES PRESSONE_ACL_PERMITS ARI_USERNAME ARI_PASSWORD RTP_ICE_LINES"
@@ -76,27 +100,9 @@ for tmpl in "$TEMPLATES"/*.conf; do
 done
 log "rendered $(ls "$CONF"/*.conf | wc -l) config files"
 
-# ── Certificate ─────────────────────────────────────────────────────────────
-# On first boot Caddy has not obtained the certificate yet, and
-# scripts/sync-certs.sh (a host timer) copies it here once it has. Wait for it
-# rather than start without the trunk's TLS transport.
-waited=0
-until [ -r "$CERT" ] && [ -r "$KEY" ]; do
-  if [ $((waited % 60)) -eq 0 ]; then
-    if [ -e "$CERT" ] || [ -e "$KEY" ]; then
-      log "certificate files exist but are not readable by uid $(id -u): check /opt/pbx/certs is group 2000 and files are 0640"
-    else
-      log "waiting for the TLS certificate in /opt/pbx/certs (Caddy obtains it; scripts/sync-certs.sh copies it)"
-    fi
-  fi
-  sleep 5
-  waited=$((waited + 5))
-done
-log "certificate present"
-
 # ── Run ─────────────────────────────────────────────────────────────────────
 # Secrets were only needed for rendering; do not leave them in Asterisk's
-# environment (it would expose them to the dialplan's ${ENV()} function).
+# environment (the dialplan's ENV() function could read them).
 unset ARI_PASSWORD VOICE_BRIDGE_SECRET TURN_SHARED_SECRET
 
 # -f: foreground (the container's main process). -n: no colour codes.

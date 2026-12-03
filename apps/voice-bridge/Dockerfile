@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 #
-# The voice bridge (spec 16, section 6). Runs on the voice server only, next
-# to Asterisk, from infra/pbx/docker-compose.yml. Build context: the repo root.
+# The voice bridge (spec 16, section 6). Runs next to Asterisk in the "pbx"
+# Compose project (infra/pbx/docker-compose.yml), not in the suite's root
+# compose file. Build context: the repo root.
 #
 #   docker build -f apps/voice-bridge/Dockerfile .
 #
@@ -35,8 +36,10 @@ FROM node:22-alpine AS runtime
 RUN apk add --no-cache ffmpeg tini \
  && addgroup -S -g 2001 bridge \
  && adduser -S -D -H -u 2001 -G bridge -s /sbin/nologin bridge \
- && mkdir -p /var/spool/ms-bridge/pending /var/spool/ms-bridge/queue \
- && chown -R 2001:2001 /var/spool/ms-bridge
+ && mkdir -p /var/spool/ms-bridge \
+ && chown 2001:2001 /var/spool/ms-bridge
+# (The bridge creates its own subfolders under /var/spool/ms-bridge. On the
+# server that path is a volume whose owner the compose volume-init sets.)
 # Code and node_modules stay owned by root: the bridge cannot modify itself.
 COPY --from=build /repo /repo
 ENV NODE_ENV=production

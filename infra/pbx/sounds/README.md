@@ -31,10 +31,10 @@ named `ms-<prompt id with dashes>.wav`. Today they are a plain computer voice
    - On a Mac: `afconvert -f WAVE -d LEI16@8000 -c 1 my-recording.m4a ms-trouble.wav`
    - With ffmpeg: `ffmpeg -i my-recording.m4a -ar 8000 -ac 1 -c:a pcm_s16le ms-trouble.wav`
 3. Check it: `afinfo ms-trouble.wav` (Mac) should say `1 ch, 8000 Hz, Int16`.
-4. Replace the file here with the **same name**, open a pull request, and once
-   it is merged, on the voice server: `cd /opt/pbx/repo && git pull`. The
-   folder is mounted straight into Asterisk, so the next call uses the new
-   file. No restart needed.
+4. Replace the file here with the **same name** and open a pull request. Once
+   it is merged, the normal suite deploy updates the server's checkout, and
+   this folder is mounted straight into Asterisk from there, so the next
+   call uses the new file. No restart needed.
 
 Keep each file under about 30 seconds; callers hang up on long messages.
 

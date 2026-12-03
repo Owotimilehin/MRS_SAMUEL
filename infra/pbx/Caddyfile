@@ -1,55 +1,35 @@
-# Caddy on the voice server: HTTPS for the browser phone and the bridge, and
-# the Let's Encrypt certificates Asterisk (SIP over TLS) and coturn (TURN over
-# TLS) also use. Values come from /opt/pbx/.env: PBX_DOMAIN, TURN_DOMAIN,
-# SUITE_SERVER_IP, ACME_EMAIL.
+# wsproxy: the only door from the internet to Asterisk's HTTP server.
 #
-#   https://PBX_DOMAIN/ws            -> Asterisk SIP WebSocket (127.0.0.1:8088/ws)
-#   https://PBX_DOMAIN/bridge/health -> bridge (anyone; unsigned callers get only { ok })
-#   https://PBX_DOMAIN/bridge/*      -> bridge (127.0.0.1:8090), SUITE_SERVER_IP only
-#   anything else                    -> 404
+# The Cloudflare Tunnel's public hostname for the browser phone
+# (https://<PBX_SIP_HOST>) points at http://127.0.0.1:8089. Cloudflare
+# terminates TLS; this proxy speaks plain HTTP on localhost only.
 #
-# The /bridge prefix is NOT stripped: the bridge receives /bridge/credentials,
-# /bridge/calls/<id>/redirect, /bridge/health. It accepts both that and the
-# bare form, and signatures cover only the timestamp and body, not the path.
+#   /ws       -> 127.0.0.1:8088/ws (Asterisk SIP over WebSocket)
+#   anything  -> 404 (above all /ari, which must never be reachable)
+#
+# No automatic HTTPS, no admin API, nothing written to disk.
 
 {
-	email {$ACME_EMAIL}
-	# Let's Encrypt only, so the certificate files sit at a predictable path
-	# for scripts/sync-certs.sh.
-	cert_issuer acme
-	# RSA keys: some SIP equipment still cannot do ECDSA over TLS.
-	key_type rsa2048
-	# No admin API (it would listen on localhost:2019 on the host network).
+	auto_https off
 	admin off
+	persist_config off
 	servers {
-		# Plain HTTP/1.1 and HTTP/2 over TCP; no HTTP/3 on UDP 443.
-		protocols h1 h2
+		protocols h1
 	}
 }
 
-{$PBX_DOMAIN} {
-	header -Server
+:8089 {
+	bind 127.0.0.1
 
-	# Browser phone: SIP over secure WebSocket. Caddy passes the upgrade
-	# through; Asterisk's HTTP server answers on /ws.
 	handle /ws {
-		reverse_proxy 127.0.0.1:8088
-	}
-
-	# Monitoring (the suite's worker) may reach the health check from anywhere.
-	handle /bridge/health {
-		reverse_proxy 127.0.0.1:8090
-	}
-
-	# Everything else under /bridge: only the suite server. remote_ip is the
-	# address of the TCP connection itself (forwarded headers are ignored).
-	# SUITE_SERVER_IP may hold several addresses separated by spaces.
-	@suite {
-		path /bridge /bridge/*
-		remote_ip {$SUITE_SERVER_IP}
-	}
-	handle @suite {
-		reverse_proxy 127.0.0.1:8090
+		reverse_proxy 127.0.0.1:8088 {
+			# A SIP registration keeps one WebSocket open for hours. Caddy
+			# sets no time limit on an upgraded connection by default; these
+			# make that explicit and keep it when the config is reloaded.
+			stream_timeout 0
+			stream_close_delay 5m
+			flush_interval -1
+		}
 	}
 
 	handle {
@@ -60,11 +40,4 @@
 		output stdout
 		format json
 	}
-}
-
-# coturn's TLS port (5349) needs a certificate for TURN_DOMAIN. Serving this
-# empty site is how Caddy obtains and renews it.
-{$TURN_DOMAIN} {
-	header -Server
-	respond 404
 }
