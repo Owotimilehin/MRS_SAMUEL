@@ -20,6 +20,7 @@ import {
   type FirefliesClient,
   type FirefliesTranscript,
 } from "./inbox-fireflies.js";
+import { failStalePendingRecordings } from "./inbox-voice.js";
 import type { RecordingStore } from "./inbox-recording-store.js";
 
 /**
@@ -73,10 +74,10 @@ describe("Fireflies transcripts (worker jobs)", () => {
       .insert(inboxRecording)
       .values({
         callId,
-        twilioRecordingSid: `RE${++sid}`,
+        providerRecordingId: `itest-call:call:${++sid}`,
         kind: o.kind ?? "call",
         status: o.status ?? "stored",
-        storageKey: o.status === "pending" ? null : `inbox/recordings/2026/11/r${sid}.mp3`,
+        storageKey: o.status === "pending" ? null : `inbox/recordings/2026/11/r${sid}.wav`,
         channels: 2,
         durationS: 95,
         createdAt: o.createdAt ?? hoursAgo(1),
@@ -116,7 +117,7 @@ describe("Fireflies transcripts (worker jobs)", () => {
         conversationId: conv!.id,
         customerId: c!.id,
         phoneNumberId: line!.id,
-        twilioCallSid: "CA-ff-1",
+        providerCallId: "itest-ff-1",
         direction: "in",
         fromE164: "+2347005557001",
         toE164: "+2348000000901",
@@ -256,6 +257,21 @@ describe("Fireflies transcripts (worker jobs)", () => {
     expect(r.status).toBe("stored");
     expect(r.attempts).toBe(1);
     expect(r.lastError).toMatch(/no transcript missing/);
+    await db.delete(inboxRecording);
+  });
+
+  it("marks a recording still pending after 24 hours as failed (rule 17), and nothing else", async () => {
+    const stale = await recording({ status: "pending", createdAt: hoursAgo(25) });
+    const fresh = await recording({ status: "pending", createdAt: hoursAgo(23) });
+    const oldStored = await recording({ status: "stored", createdAt: hoursAgo(72) });
+
+    expect(await failStalePendingRecordings(db, logger, { now: NOW })).toBe(1);
+    expect((await row(stale.id)).status).toBe("failed");
+    expect((await row(stale.id)).lastError).toMatch(/24 hours/);
+    expect((await row(fresh.id)).status).toBe("pending");
+    expect((await row(oldStored.id)).status).toBe("stored");
+    // Run again: nothing left to mark.
+    expect(await failStalePendingRecordings(db, logger, { now: NOW })).toBe(0);
     await db.delete(inboxRecording);
   });
 });
