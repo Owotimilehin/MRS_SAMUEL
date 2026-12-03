@@ -3,8 +3,8 @@
  * push service (apps/worker/src/jobs/inbox-push.ts): channelId "messages",
  * data { conversationId }.
  *
- * Incoming CALLS do not use this: they arrive through Twilio's own VoIP push
- * (PushKit on iOS, FCM on Android) handled by the Twilio Voice SDK (voice.ts).
+ * Calls do not use this. Calling is switched off on the phone app; calls are
+ * answered in the suite on a computer (see voice.ts).
  */
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";

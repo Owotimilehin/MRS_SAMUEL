@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { useState } from "react";
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button, Chip, Message, usePalette } from "../../src/components/ui";
 import { humanizeError } from "../../src/lib/api";
 import { useAuth, useUser } from "../../src/lib/auth";
@@ -9,7 +9,7 @@ import { API_BASE_URL } from "../../src/lib/config";
 import { inboxApi, inboxKeys } from "../../src/lib/inbox-api";
 import type { NotifyLevel } from "../../src/lib/inbox-types";
 import { registerForPush } from "../../src/lib/push";
-import { setAvailable, useVoice } from "../../src/lib/voice";
+import { CALLS_IN_SUITE_MESSAGE, useVoice } from "../../src/lib/voice";
 
 const LEVELS: { level: NotifyLevel; label: string; help: string }[] = [
   { level: "assigned", label: "Mine", help: "Chats assigned to me, or unassigned in my teams" },
@@ -25,10 +25,9 @@ export default function SettingsScreen(): React.JSX.Element {
   const [signingOut, setSigningOut] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
 
-  const voiceStatus = useVoice((s) => s.status);
-  const voiceMessage = useVoice((s) => s.message);
-  const available = useVoice((s) => s.available);
+  // Calls are answered in the suite, not on this phone (spec 16, section 8).
   const canAnswer = useVoice((s) => s.canAnswer);
+  const canCall = useVoice((s) => s.canCall);
 
   const level = useQuery({ queryKey: inboxKeys.notifications, queryFn: inboxApi.notificationLevel });
   const setLevel = useMutation({
@@ -36,14 +35,6 @@ export default function SettingsScreen(): React.JSX.Element {
     onSuccess: (lvl) => qc.setQueryData(inboxKeys.notifications, lvl),
     onError: (err) => Alert.alert("Couldn't save", humanizeError(err)),
   });
-
-  const toggleAvailable = async (v: boolean): Promise<void> => {
-    try {
-      await setAvailable(v);
-    } catch (err) {
-      Alert.alert("Couldn't change call availability", humanizeError(err));
-    }
-  };
 
   const checkPush = async (): Promise<void> => {
     try {
@@ -55,7 +46,7 @@ export default function SettingsScreen(): React.JSX.Element {
   };
 
   const doSignOut = (): void => {
-    Alert.alert("Sign out?", "This phone will stop getting notifications and calls.", [
+    Alert.alert("Sign out?", "This phone will stop getting notifications.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Sign out",
@@ -73,27 +64,10 @@ export default function SettingsScreen(): React.JSX.Element {
       <Text style={{ color: p.muted }}>Signed in as</Text>
       <Text style={{ color: p.text, fontSize: 17, fontWeight: "600" }}>{user.email}</Text>
 
-      {canAnswer ? (
+      {canAnswer || canCall ? (
         <View style={[styles.card, { backgroundColor: p.surface, borderColor: p.border }]}>
-          <View style={styles.row}>
-            <View style={{ flex: 1, marginRight: 12 }}>
-              <Text style={{ color: p.text, fontSize: 16, fontWeight: "600" }}>Available for calls</Text>
-              <Text style={{ color: p.muted, fontSize: 13 }}>
-                When on, customer calls ring this phone, even when the app is closed.
-              </Text>
-            </View>
-            <Switch
-              value={available}
-              onValueChange={(v) => void toggleAvailable(v)}
-              disabled={voiceStatus !== "ready"}
-              accessibilityLabel="Available for calls"
-            />
-          </View>
-          {voiceStatus !== "ready" && voiceStatus !== "starting" ? (
-            <Text style={{ color: p.danger, fontSize: 13, marginTop: 6 }}>
-              {voiceMessage ?? "Calls aren't working on this phone right now."}
-            </Text>
-          ) : null}
+          <Text style={{ color: p.text, fontSize: 16, fontWeight: "600" }}>Calls</Text>
+          <Text style={{ color: p.muted, fontSize: 13, marginTop: 4 }}>{CALLS_IN_SUITE_MESSAGE}</Text>
         </View>
       ) : null}
 
@@ -123,5 +97,4 @@ export default function SettingsScreen(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: 12, padding: 14, marginTop: 16 },
-  row: { flexDirection: "row", alignItems: "center" },
 });

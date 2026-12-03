@@ -6,8 +6,8 @@ import { AuthProvider } from "../src/lib/auth";
 import { queryClient } from "../src/lib/query";
 import { bootVoiceEarly } from "../src/lib/voice";
 
-// iOS: let the Twilio SDK own PushKit from the very start, so a call that woke
-// the app from closed reaches CallKit.
+// Calls are switched off on the phone app (answered in the suite); this is a no-op
+// kept so calling can come back without touching the root layout.
 bootVoiceEarly();
 
 export default function RootLayout(): React.JSX.Element {
