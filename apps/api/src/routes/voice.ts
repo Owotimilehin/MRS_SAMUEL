@@ -1,26 +1,27 @@
 /**
- * Phone calls (Twilio Programmable Voice) for the unified inbox.
+ * Phone calls for the unified inbox: PressOne carries the call, our own
+ * Asterisk voice server connects it to staff browsers (suite spec 16).
  *
  * Two routers:
- *   voiceWebhookRoutes(db) – public, Twilio-signed. Mount at /v1/voice.
+ *   voiceWebhookRoutes(db) – the voice bridge's requests, HMAC-signed. Mount at /v1/voice.
  *   voiceAppRoutes(db)     – staff, authenticated. Mount at /v1/inbox/voice.
  *
- * Twilio console set-up this code expects:
- *   Business number → "A call comes in"      POST {PUBLIC_API_URL}/v1/voice/incoming
- *   Business number → "Call status changes"  POST {PUBLIC_API_URL}/v1/voice/status
- *   TwiML App (TWILIO_TWIML_APP_SID) Voice URL POST {PUBLIC_API_URL}/v1/voice/outbound
- *   TwiML App Status Callback               POST {PUBLIC_API_URL}/v1/voice/status
+ * The bridge asks "what next?" at each step of a call and gets back a short
+ * call plan (packages/shared/src/voice.ts). The decisions here (hours, menu,
+ * who rings, voicemail) and the database writes are the ones the Twilio
+ * webhooks made before; that code is in git history at 785183b.
  *
- * Every webhook is checked against X-Twilio-Signature using the exact URL
- * {PUBLIC_API_URL}/v1/voice/<path>?<query>, so PUBLIC_API_URL must be the URL
- * Twilio is configured with (scheme, host, no trailing path).
+ * Every bridge request is signed (spec 5.1; 403 otherwise), logged to
+ * inbox_webhook_event with source 'asterisk', validated with the contract's
+ * zod schemas, and idempotent: the bridge retries.
  *
  * Missed-call / after-hours WhatsApp follow-ups are NOT sent here; the worker
  * picks them up (apps/worker/src/jobs/inbox-voice.ts).
  */
+import crypto from "node:crypto";
 import { bodyLimit } from "hono/body-limit";
 import { Hono, type Context } from "hono";
-import { and, asc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   adminUser,
@@ -34,9 +35,8 @@ import {
   inboxIvrOption,
   inboxPhoneNumber,
   inboxPresence,
-  inboxPushToken,
-  inboxTeam,
   inboxRecording,
+  inboxTeam,
   inboxTeamMember,
   inboxUserNumberAccess,
   inboxWebhookEvent,
@@ -45,116 +45,167 @@ import {
 } from "@ms/db";
 import {
   canSeeConversation,
-  redirectCall,
-  twilioRestConfigFromEnv,
   findOrCreateCustomer,
-  ts,
   findOrOpenConversation,
   publishInboxEvent,
+  recordingStorageKey,
   signalFor,
   touchConversation,
-  twiml,
-  userIdFromVoiceIdentity,
-  verifyTwilioSignature,
-  voiceAccessToken,
-  voiceIdentityFor,
+  verifyVoiceRequest,
   type ConversationRow,
-  type TwiML,
 } from "@ms/domain";
-import { isOpenNow, resolveCapabilities, toE164, type Capability, type PermissionOverrides } from "@ms/shared";
+import {
+  CallPlan,
+  NIGERIAN_E164_RE,
+  VOICE_SIGNATURE_HEADER,
+  VOICE_TIMESTAMP_HEADER,
+  VoiceEndedBody,
+  VoiceIncomingBody,
+  VoiceMenuBody,
+  VoiceOutboundBody,
+  VoiceRecordingStoredBody,
+  VoiceRecordingUploadUrlBody,
+  VoiceRingResultBody,
+  isOpenNow,
+  resolveCapabilities,
+  toE164,
+  type CallStep,
+  type Capability,
+  type PermissionOverrides,
+  type VoiceAudio,
+  type VoicePromptId,
+  type VoiceRecordingUploadUrlResponse,
+  type VoiceStatusData,
+  type VoiceTokenData,
+} from "@ms/shared";
 import { requireAnyCapability, requireAuth, requireCapability } from "../middleware/auth.js";
+import { rateLimit } from "../middleware/rate-limit.js";
 import { BusinessError } from "../lib/errors.js";
 import { logger } from "../logger.js";
 import { reloadViewer } from "../inbox/realtime.js";
-import { presignInboxGet } from "../lib/r2.js";
+import { presignInboxGet, presignInboxRecordingPut } from "../lib/r2.js";
 import { writeAudit } from "../middleware/audit.js";
+import { bridgeConfigFromEnv, bridgeCredentials, bridgeRedirect } from "../voice/bridge-client.js";
 
 export const VOICE_WEBHOOK_PREFIX = "/v1/voice";
 
-const RECORDING_NOTICE = "This call may be recorded for quality and training.";
-const DEFAULT_AFTER_HOURS =
-  "Thank you for calling. We are closed right now. Please leave a message after the tone and we will get back to you.";
-const VOICEMAIL_PROMPT = "Sorry, no one is available to take your call. Please leave a message after the tone.";
-const UNKNOWN_NUMBER = "Sorry, this number is not in service. Goodbye.";
-const WITHHELD_CALLER = "Sorry, we cannot take calls from withheld numbers. Please call again with your number shown. Goodbye.";
-const ERROR_MESSAGE = "Sorry, we are having trouble right now. Please try again later. Goodbye.";
 const RING_TIMEOUT_S = 25;
+const DIAL_TIMEOUT_S = 30;
+const GATHER_TIMEOUT_S = 5;
+const VOICEMAIL_MAX_S = 120;
 /** "Online" = heartbeat within this window. The web app beats every 30s. */
 const PRESENCE_FRESH_MS = 90_000;
-/** Twilio allows at most 10 nouns in one <Dial>. */
-const MAX_DIAL_CLIENTS = 10;
-const FINAL_CALL_STATUSES = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
+/** A ring step names at most this many staff (the contract's limit). */
+const MAX_RING_USERS = 10;
+/** Nigerian premium-rate ranges: never dialled from the suite. */
+const PREMIUM_PREFIXES = ["+234700", "+234900"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type NumberRow = typeof inboxPhoneNumber.$inferSelect;
 type CallRow = typeof inboxCall.$inferSelect;
-type Params = Record<string, string>;
+type CallCtx = { call: CallRow; num: NumberRow; conv: ConversationRow };
 
-// ── URL helpers ──────────────────────────────────────────────────────────────
-
-function publicBase(): string {
-  return (process.env.PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+/** Last 4 digits only, for logs. */
+function last4(phone: string | null | undefined): string {
+  const d = (phone ?? "").replace(/\D/g, "");
+  return d ? `…${d.slice(-4)}` : "(none)";
 }
 
-/** Absolute webhook URL Twilio should call next (and that we verify against). */
-function voiceUrl(path: string, query: Record<string, string | number> = {}): string {
-  const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString();
-  return `${publicBase()}${VOICE_WEBHOOK_PREFIX}${path}${qs ? `?${qs}` : ""}`;
+// ── Plan building ────────────────────────────────────────────────────────────
+
+function plan(msCallId: string | null, steps: CallStep[], maxConcurrent?: number | null): CallPlan {
+  return { msCallId, ...(maxConcurrent !== undefined ? { maxConcurrent } : {}), steps };
 }
 
-function xml(c: Context, body: TwiML | string) {
-  return c.body(typeof body === "string" ? body : body.toString(), 200, { "content-type": "text/xml; charset=utf-8" });
+const play = (audio: VoiceAudio): CallStep => ({ do: "play", audio });
+const hangup = (): CallStep => ({ do: "hangup" });
+const voicemail = (audio: VoiceAudio): CallStep => ({ do: "voicemail", audio, maxS: VOICEMAIL_MAX_S });
+const prompt = (id: VoicePromptId): VoiceAudio => ({ prompt: id });
+
+/** Play `prompt`, then hang up. Used for every refusal. */
+function refuse(id: VoicePromptId, msCallId: string | null = null): CallPlan {
+  return plan(msCallId, [play(prompt(id)), hangup()]);
 }
 
-const emptyResponse = () => twiml();
+/**
+ * An uploaded greeting when there is one (a signed link the bridge downloads
+ * once and caches under the storage key), else the built-in prompt.
+ */
+async function audioFor(id: VoicePromptId, key: string | null | undefined): Promise<VoiceAudio> {
+  if (!key) return prompt(id);
+  try {
+    const url = await presignInboxGet(key, { expiresIn: 3600 });
+    return { prompt: id, url, cacheKey: key };
+  } catch {
+    return prompt(id); // storage not configured: the built-in prompt plays
+  }
+}
 
-// ── Webhook wrapper: signature, raw log, error handling ──────────────────────
+// ── Bridge request wrapper: signature, raw log, validation, errors ──────────
 
-type WebhookHandler = (ctx: {
-  c: Context;
-  params: Params;
-  query: Params;
-}) => Promise<TwiML>;
+type Reply = { plan: CallPlan } | { json: Record<string, unknown> } | null;
 
-function twilioWebhook(db: DbClient, path: string, handler: WebhookHandler) {
+function bridgeWebhook<S extends z.ZodTypeAny>(
+  db: DbClient,
+  path: string,
+  schema: S,
+  handler: (body: z.infer<S>, c: Context) => Promise<Reply>,
+) {
   return async (c: Context) => {
-    const authToken = process.env.TWILIO_AUTH_TOKEN ?? "";
-    const body = await c.req.parseBody({ all: true });
-    const signed: Record<string, string | string[]> = {};
-    const params: Params = {};
-    for (const [k, v] of Object.entries(body)) {
-      const values = (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string");
-      if (values.length === 0) continue;
-      signed[k] = values.length === 1 ? values[0]! : values;
-      params[k] = values[0]!;
-    }
-    const search = new URL(c.req.url).search;
-    const url = `${publicBase()}${VOICE_WEBHOOK_PREFIX}${path}${search}`;
-    if (!authToken || !verifyTwilioSignature(url, signed, c.req.header("x-twilio-signature"), authToken)) {
-      logger.warn({ path }, "twilio webhook signature rejected");
+    const raw = await c.req.text();
+    const check = verifyVoiceRequest(
+      process.env.VOICE_BRIDGE_SECRET,
+      c.req.header(VOICE_TIMESTAMP_HEADER),
+      c.req.header(VOICE_SIGNATURE_HEADER),
+      raw,
+    );
+    if (!check.ok) {
+      logger.warn({ path, reason: check.reason }, "voice bridge signature rejected");
       return c.text("forbidden", 403);
     }
-    const query: Params = Object.fromEntries(new URL(c.req.url).searchParams.entries());
 
+    let json: unknown = null;
+    try {
+      json = raw ? JSON.parse(raw) : null;
+    } catch {
+      json = null;
+    }
+    const payload: Record<string, unknown> =
+      json && typeof json === "object" && !Array.isArray(json) ? (json as Record<string, unknown>) : { raw: raw.slice(0, 2000) };
     const [event] = await db
       .insert(inboxWebhookEvent)
-      .values({ source: "twilio", kind: path.replace(/^\//, ""), payload: { params, query } })
+      .values({ source: "asterisk", kind: path.replace(/^\//, ""), payload })
       .returning({ id: inboxWebhookEvent.id });
-
-    try {
-      const out = await handler({ c, params, query });
-      await db.update(inboxWebhookEvent).set({ processedAt: new Date() }).where(eq(inboxWebhookEvent.id, event!.id));
-      return xml(c, out);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      logger.error({ err, path, callSid: params.CallSid }, "twilio webhook failed");
+    const fail = async (message: string) => {
       await db
         .update(inboxWebhookEvent)
         .set({ attempts: sql`${inboxWebhookEvent.attempts} + 1`, lastError: message.slice(0, 1000) })
         .where(eq(inboxWebhookEvent.id, event!.id))
         .catch(() => undefined);
-      // Answer with TwiML anyway: a 5xx makes Twilio play its own error message.
-      return xml(c, twiml().say(ERROR_MESSAGE).hangup());
+    };
+
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) {
+      await fail(`invalid body: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
+      logger.warn({ path }, "voice bridge request has an invalid body");
+      return c.json({ error: { code: "validation_failed", message: "invalid body" } }, 400);
+    }
+
+    try {
+      const out = await handler(parsed.data, c);
+      // Catch a plan this file built wrong here, not on the voice server.
+      const body = out && "plan" in out ? CallPlan.parse(out.plan) : out ? out.json : null;
+      await db.update(inboxWebhookEvent).set({ processedAt: new Date() }).where(eq(inboxWebhookEvent.id, event!.id));
+      return body === null ? c.body(null, 204) : c.json(body);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await fail(message);
+      if (err instanceof BusinessError) {
+        return c.json({ error: { code: err.code, message: err.message } }, err.status as 400);
+      }
+      // A 5xx makes the bridge retry, then run its emergency plan (spec 6).
+      logger.error({ err, path }, "voice bridge request failed");
+      return c.json({ error: { code: "internal", message: "internal error" } }, 500);
     }
   };
 }
@@ -179,6 +230,11 @@ async function findBusinessNumber(db: DbExecutor, to: string | undefined): Promi
   return byE164 ?? null;
 }
 
+/** A row that can carry calls through the voice server: an active phone line on Asterisk. */
+function isCallLine(num: NumberRow | null | undefined): num is NumberRow & { e164: string } {
+  return !!num && num.isActive && num.kind === "phone" && num.channels !== "whatsapp" && !!num.e164 && num.voiceProvider === "asterisk";
+}
+
 async function isNumberOpen(db: DbExecutor, num: NumberRow, now: Date): Promise<boolean> {
   if (!num.hoursProfileId) return true;
   const [profile] = await db.select().from(inboxHoursProfile).where(eq(inboxHoursProfile.id, num.hoursProfileId));
@@ -194,7 +250,7 @@ async function isNumberOpen(db: DbExecutor, num: NumberRow, now: Date): Promise<
   return isOpenNow(rules, holidays.map((h) => String(h.date)), now, profile.timeZone);
 }
 
-async function loadCallContext(db: DbExecutor, callId: string | undefined) {
+async function loadCallContext(db: DbExecutor, callId: string | undefined): Promise<CallCtx | null> {
   if (!callId || !UUID_RE.test(callId)) return null;
   const [row] = await db
     .select({ call: inboxCall, num: inboxPhoneNumber, conv: inboxConversation })
@@ -241,16 +297,10 @@ async function hasNumberAccess(db: DbExecutor, userId: string, caps: readonly Ca
 
 /**
  * Staff of `teamId` who can be rung on `numberId` right now: available, seen in
- * the last 90s, active, holding calls.answer, and (unless inbox.view_all)
- * granted that number.
+ * the last 90s (the suite is open in a browser), active, holding calls.answer,
+ * and (unless inbox.view_all) granted that number. Closed mobile apps do not
+ * count (suite spec 16, rule 9).
  */
-/**
- * A phone that opened the app within this window can be rung while closed
- * (Twilio wakes it by push). 30 days: staff who marked themselves available
- * keep ringing over nights and weekends; signing out removes the device.
- */
-const MOBILE_REACHABLE_MS = 30 * 24 * 60 * 60 * 1000;
-
 export async function onlineStaffFor(
   db: DbExecutor,
   teamId: string,
@@ -266,13 +316,7 @@ export async function onlineStaffFor(
       and(
         eq(inboxTeamMember.teamId, teamId),
         eq(inboxPresence.available, true),
-        or(
-          gte(inboxPresence.lastSeenAt, new Date(now.getTime() - PRESENCE_FRESH_MS)),
-          // A phone with the app installed rings even when closed (Twilio push).
-          sql`exists (select 1 from ${inboxPushToken} where ${inboxPushToken.userId} = ${adminUser.id}
-                and ${inboxPushToken.platform} in ('ios','android')
-                and ${inboxPushToken.lastSeenAt} > ${ts(new Date(now.getTime() - MOBILE_REACHABLE_MS))})`,
-        ),
+        gte(inboxPresence.lastSeenAt, new Date(now.getTime() - PRESENCE_FRESH_MS)),
         eq(adminUser.isActive, true),
         isNull(adminUser.deletedAt),
       ),
@@ -312,349 +356,225 @@ async function markMissed(db: DbExecutor, call: CallRow, preview = "Missed call"
   await publishInboxEvent(db, signalFor("conversation.updated", conv));
 }
 
-// ── TwiML fragments ──────────────────────────────────────────────────────────
+// ── Plan fragments ───────────────────────────────────────────────────────────
 
-/** A short-lived link Twilio can fetch an uploaded greeting from; null if storage is off. */
-async function greetingUrl(key: string | null | undefined): Promise<string | null> {
-  if (!key) return null;
-  try {
-    return await presignInboxGet(key, { expiresIn: 3600 });
-  } catch {
-    return null; // fall back to the typed text
-  }
+async function menuGather(menu: Menu, attempt: number): Promise<CallStep> {
+  return {
+    do: "gather",
+    audio: await audioFor("menu_default", menu.menu.greetingAudioKey),
+    timeoutS: GATHER_TIMEOUT_S,
+    attempt,
+  };
 }
 
-function appendVoicemail(t: TwiML, callId: string, prompt: string, audioUrl: string | null = null): TwiML {
-  return (audioUrl ? t.play(audioUrl) : t.say(prompt))
-    .record({
-      maxLength: 120,
-      playBeep: true,
-      action: voiceUrl("/done"),
-      recordingStatusCallback: voiceUrl("/recording", { kind: "voicemail", callId }),
-    })
-    .hangup();
-}
-
-async function appendMenu(t: TwiML, callId: string, menu: Menu, attempt: number): Promise<TwiML> {
-  const next = voiceUrl("/menu", { callId, attempt });
-  const audio = await greetingUrl(menu.menu.greetingAudioKey);
-  return t
-    .gather({ numDigits: 1, timeout: 5, action: next }, audio ? { play: audio } : { say: menu.menu.greetingText })
-    .redirect(next);
-}
-
-async function ringTeam(
-  db: DbExecutor,
-  ctx: { call: CallRow; num: NumberRow; conv: ConversationRow },
-  teamId: string | null,
-  t: TwiML,
-): Promise<TwiML> {
+/** Ring the online staff of `teamId`; nobody → missed, voicemail. */
+async function ringTeam(db: DbExecutor, ctx: CallCtx, teamId: string | null): Promise<CallStep[]> {
   const { call, num } = ctx;
   if (teamId && teamId !== call.teamId) {
     await db.update(inboxCall).set({ teamId }).where(eq(inboxCall.id, call.id));
   }
-  const userIds = teamId ? (await onlineStaffFor(db, teamId, num.id)).slice(0, MAX_DIAL_CLIENTS) : [];
+  const userIds = teamId ? (await onlineStaffFor(db, teamId, num.id)).slice(0, MAX_RING_USERS) : [];
   if (userIds.length === 0) {
     await markMissed(db, call);
-    return appendVoicemail(t, call.id, VOICEMAIL_PROMPT);
+    return [voicemail(prompt("voicemail"))];
   }
   await publishInboxEvent(db, { ...signalFor("call.ringing", ctx.conv, call.id), userIds });
-  return t.dialClients(
-    userIds.map((id) => ({ identity: voiceIdentityFor(id), params: { callId: call.id, callSid: call.twilioCallSid } })),
-    {
-      timeout: RING_TIMEOUT_S,
-      record: "record-from-answer-dual",
-      recordingStatusCallback: voiceUrl("/recording", { kind: "call", callId: call.id }),
-      action: voiceUrl("/dial-result", { callId: call.id }),
-    },
-  );
+  return [{ do: "ring", userIds, timeoutS: RING_TIMEOUT_S, record: true }];
 }
 
-async function runOption(
-  db: DbExecutor,
-  ctx: { call: CallRow; num: NumberRow; conv: ConversationRow },
-  option: MenuOption,
-  t: TwiML,
-): Promise<TwiML> {
+async function runOption(db: DbExecutor, ctx: CallCtx, option: MenuOption): Promise<CallStep[]> {
   await db.update(inboxCall).set({ ivrChoice: option.digit }).where(eq(inboxCall.id, ctx.call.id));
   switch (option.action) {
     case "ring_team":
-      return ringTeam(db, ctx, option.teamId ?? ctx.num.defaultTeamId, t);
+      return ringTeam(db, ctx, option.teamId ?? ctx.num.defaultTeamId);
     case "voicemail":
       if (option.teamId) await db.update(inboxCall).set({ teamId: option.teamId }).where(eq(inboxCall.id, ctx.call.id));
-      return appendVoicemail(t, ctx.call.id, "Please leave a message after the tone.");
+      return [voicemail(prompt("leave_message"))];
     case "play":
       // Informational only: not a missed call, so no WhatsApp follow-up.
       await db
         .update(inboxCall)
         .set({ outcome: "information" })
         .where(and(eq(inboxCall.id, ctx.call.id), eq(inboxCall.outcome, "in_progress")));
-      {
-        const audio = await greetingUrl(option.audioKey);
-        return (audio ? t.play(audio) : t.say(option.playText ?? option.label)).hangup();
-      }
+      return [play(await audioFor("menu_default", option.audioKey)), hangup()];
   }
 }
 
-// ── Public webhooks ──────────────────────────────────────────────────────────
+// ── Bridge → API ─────────────────────────────────────────────────────────────
 
 export function voiceWebhookRoutes(db: DbClient) {
   const r = new Hono();
-  // Twilio form posts are tiny; reject anything large before parsing.
+  // Bridge requests are tiny; reject anything large before reading it.
   r.use("*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.text("payload too large", 413) }));
 
+  /** A call arrived from the trunk (or, with fallback, a voicemail Asterisk took on its own). */
   r.post(
     "/incoming",
-    twilioWebhook(db, "/incoming", async ({ params }) => {
+    bridgeWebhook(db, "/incoming", VoiceIncomingBody, async (body) => {
       const now = new Date();
-      const num = await findBusinessNumber(db, params.To);
-      // Only a phone line can take a call: a Page or an Instagram account never matches (rule R21).
-      if (!num || num.channels === "whatsapp" || num.kind !== "phone" || !num.e164) {
-        return twiml().say(UNKNOWN_NUMBER).hangup();
+      const num = await findBusinessNumber(db, body.to);
+      // Only an active Asterisk phone line takes a call: a Page or an Instagram account never matches (rule R21).
+      if (!isCallLine(num)) {
+        logger.warn({ to: last4(body.to), callId: body.call_id }, "call to a number that is not an active Asterisk phone line");
+        return { plan: refuse("not_in_service") };
       }
-      const businessE164 = num.e164;
-      const fromE164 = toE164(params.From);
-      if (!fromE164) return twiml().say(WITHHELD_CALLER).hangup();
-      const callSid = params.CallSid;
-      if (!callSid) throw new Error("missing CallSid");
+      const fromE164 = toE164(body.from);
+      if (!fromE164) return { plan: refuse("withheld") };
 
-      return db.transaction(async (tx) => {
-        const cust = await findOrCreateCustomer(tx, fromE164, { name: params.CallerName || null, source: "phone" });
+      const out = await db.transaction(async (tx) => {
+        const cust = await findOrCreateCustomer(tx, fromE164, { name: body.caller_name || null, source: "phone" });
         const { conversation } = await findOrOpenConversation(tx, cust.id, num.id, now);
-        await tx
+        const inserted = await tx
           .insert(inboxCall)
           .values({
             conversationId: conversation.id,
             customerId: cust.id,
             phoneNumberId: num.id,
             teamId: num.defaultTeamId,
-            twilioCallSid: callSid,
+            providerCallId: body.call_id,
             direction: "in",
             fromE164,
-            toE164: businessE164,
+            toE164: num.e164,
             startedAt: now,
           })
-          .onConflictDoNothing({ target: inboxCall.twilioCallSid });
-        // A Twilio retry of the same call reuses the row.
-        const [call] = await tx.select().from(inboxCall).where(eq(inboxCall.twilioCallSid, callSid));
-        const conv = await touchConversation(tx, conversation.id, { preview: "Incoming call", at: now });
-        await publishCall(tx, conv, call!.id);
-        await publishInboxEvent(tx, signalFor("conversation.updated", conv));
-        const ctx = { call: call!, num, conv };
+          .onConflictDoNothing({ target: inboxCall.providerCallId })
+          .returning({ id: inboxCall.id });
+        // A retry of the same call reuses the row (and does not bump the thread twice).
+        const [call] = await tx.select().from(inboxCall).where(eq(inboxCall.providerCallId, body.call_id));
+        let conv: ConversationRow;
+        if (inserted.length > 0) {
+          conv = await touchConversation(tx, conversation.id, { preview: "Incoming call", at: now });
+          await publishCall(tx, conv, call!.id);
+          await publishInboxEvent(tx, signalFor("conversation.updated", conv));
+        } else {
+          const [row] = await tx.select().from(inboxConversation).where(eq(inboxConversation.id, call!.conversationId));
+          conv = row!;
+        }
+        const ctx: CallCtx = { call: call!, num, conv };
+
+        if (body.fallback) {
+          // Asterisk already took the voicemail; the bridge uploads it next.
+          await tx
+            .update(inboxCall)
+            .set({ outcome: "voicemail" })
+            .where(and(eq(inboxCall.id, call!.id), eq(inboxCall.outcome, "in_progress")));
+          await publishCall(tx, conv, call!.id);
+          return plan(call!.id, []);
+        }
 
         if (!(await isNumberOpen(tx, num, now))) {
-          await tx
+          const [closed] = await tx
             .update(inboxCall)
             .set({ outcome: "after_hours" })
-            .where(and(eq(inboxCall.id, call!.id), eq(inboxCall.outcome, "in_progress")));
-          const closedConv = await touchConversation(tx, conv.id, { preview: "After-hours call", unreadIncrement: true, at: now });
-          await publishCall(tx, closedConv, call!.id);
-          return appendVoicemail(
-            twiml(),
-            call!.id,
-            num.afterHoursText || DEFAULT_AFTER_HOURS,
-            await greetingUrl(num.afterHoursAudioKey),
-          );
+            .where(and(eq(inboxCall.id, call!.id), eq(inboxCall.outcome, "in_progress")))
+            .returning({ id: inboxCall.id });
+          if (closed) {
+            const closedConv = await touchConversation(tx, conv.id, { preview: "After-hours call", unreadIncrement: true, at: now });
+            await publishCall(tx, closedConv, call!.id);
+          }
+          return plan(call!.id, [voicemail(await audioFor("after_hours", num.afterHoursAudioKey))], num.maxConcurrentCalls);
         }
 
-        const t = twiml().say(RECORDING_NOTICE);
+        const steps: CallStep[] = [play(prompt("recording_notice"))];
         const menu = await loadMenu(tx, num.ivrMenuId);
-        if (!menu || menu.options.length === 0) return ringTeam(tx, ctx, num.defaultTeamId, t);
-        return appendMenu(t, call!.id, menu, 1);
+        if (!menu || menu.options.length === 0) steps.push(...(await ringTeam(tx, ctx, num.defaultTeamId)));
+        else steps.push(await menuGather(menu, 1));
+        return plan(call!.id, steps, num.maxConcurrentCalls);
       });
+      return { plan: out };
     }),
   );
 
+  /** The caller pressed a key, or the wait ran out. */
   r.post(
     "/menu",
-    twilioWebhook(db, "/menu", async ({ params, query }) => {
-      const attempt = Math.max(1, Number(query.attempt ?? "1") || 1);
-      return db.transaction(async (tx) => {
-        const ctx = await loadCallContext(tx, query.callId);
-        if (!ctx) return twiml().say(ERROR_MESSAGE).hangup();
+    bridgeWebhook(db, "/menu", VoiceMenuBody, async (body) => {
+      const out = await db.transaction(async (tx) => {
+        const ctx = await loadCallContext(tx, body.ms_call_id);
+        if (!ctx) return refuse("trouble");
+        const id = ctx.call.id;
         const menu = await loadMenu(tx, ctx.num.ivrMenuId);
-        if (!menu || menu.options.length === 0) return ringTeam(tx, ctx, ctx.num.defaultTeamId, twiml());
+        if (!menu || menu.options.length === 0) return plan(id, await ringTeam(tx, ctx, ctx.num.defaultTeamId));
 
-        const digits = params.Digits?.trim();
+        const digits = body.digits?.trim();
         const chosen = digits ? menu.options.find((o) => o.digit === digits) : undefined;
-        if (chosen) return runOption(tx, ctx, chosen, twiml());
+        if (chosen) return plan(id, await runOption(tx, ctx, chosen));
 
         // No input, or a key that isn't on the menu: prompt once more, then fall back.
-        if (attempt < 2) {
-          const t = digits ? twiml().say("Sorry, that is not an option.") : twiml();
-          return appendMenu(t, ctx.call.id, menu, attempt + 1);
+        if (body.attempt < 2) {
+          const steps: CallStep[] = digits ? [play(prompt("not_an_option"))] : [];
+          steps.push(await menuGather(menu, body.attempt + 1));
+          return plan(id, steps);
         }
         const fallback = defaultOption(menu.options);
-        if (!fallback) return ringTeam(tx, ctx, ctx.num.defaultTeamId, twiml());
-        return runOption(tx, ctx, fallback, twiml());
+        if (!fallback) return plan(id, await ringTeam(tx, ctx, ctx.num.defaultTeamId));
+        return plan(id, await runOption(tx, ctx, fallback));
       });
+      return { plan: out };
     }),
   );
 
-  // A staff member transferred the call: ring the chosen team (voicemail if nobody is online).
+  /** A ring (inbound) or dial (outbound) step ended. */
   r.post(
-    "/transfer",
-    twilioWebhook(db, "/transfer", async ({ query }) => {
-      return db.transaction(async (tx) => {
-        const ctx = await loadCallContext(tx, query.callId);
-        if (!ctx || !query.teamId) return twiml().hangup();
-        return ringTeam(tx, ctx, query.teamId, twiml().say("Please hold while we transfer your call."));
-      });
-    }),
-  );
-
-  r.post(
-    "/dial-result",
-    twilioWebhook(db, "/dial-result", async ({ params, query }) => {
-      const status = params.DialCallStatus ?? "";
-      const answered = status === "completed" || status === "answered";
-      const dialSeconds = Number(params.DialCallDuration ?? "");
-      return db.transaction(async (tx) => {
-        const ctx = await loadCallContext(tx, query.callId);
-        if (!ctx) return twiml().hangup();
+    "/ring-result",
+    bridgeWebhook(db, "/ring-result", VoiceRingResultBody, async (body) => {
+      const out = await db.transaction(async (tx) => {
+        const ctx = await loadCallContext(tx, body.ms_call_id);
+        if (!ctx) return plan(null, [hangup()]);
         const { call } = ctx;
 
-        if (answered) {
-          const answeredAt =
-            call.answeredAt ??
-            (Number.isFinite(dialSeconds) && dialSeconds > 0 ? new Date(Date.now() - dialSeconds * 1000) : new Date());
+        if (body.result === "answered") {
+          const answeredAt = call.answeredAt ?? (body.answered_at ? new Date(body.answered_at) : new Date());
+          // Outbound: the person who placed it. Inbound: the bridge is the authority on who answered.
+          const answeredBy =
+            call.direction === "out" ? (call.answeredByUserId ?? call.startedByUserId) : (body.answered_by_user_id ?? call.answeredByUserId);
           await tx
             .update(inboxCall)
-            .set({
-              outcome: "answered",
-              answeredAt,
-              ...(call.direction === "out" && !call.answeredByUserId && call.startedByUserId
-                ? { answeredByUserId: call.startedByUserId }
-                : {}),
-            })
-            // "missed" included: a late /status may have marked it before this ran.
+            .set({ outcome: "answered", answeredAt, ...(answeredBy ? { answeredByUserId: answeredBy } : {}) })
+            // "missed" included: a late /ended may have marked it before this ran.
             .where(and(eq(inboxCall.id, call.id), inArray(inboxCall.outcome, ["in_progress", "answered", "missed"])));
           await publishCall(tx, ctx.conv, call.id);
-          return twiml().hangup();
+          return plan(call.id, []); // stay connected until someone hangs up
         }
 
         if (call.direction === "out") {
           await tx
             .update(inboxCall)
-            .set({ outcome: status === "failed" ? "failed" : "missed" })
+            .set({ outcome: body.result === "failed" ? "failed" : "missed" })
             .where(and(eq(inboxCall.id, call.id), eq(inboxCall.outcome, "in_progress")));
           await publishCall(tx, ctx.conv, call.id);
-          return twiml().hangup();
+          return plan(call.id, [hangup()]);
         }
 
         // Inbound and nobody picked up (or someone accepted then the leg failed).
-        if (call.outcome === "answered") return twiml().hangup();
+        if (call.outcome === "answered") return plan(call.id, [hangup()]);
         await markMissed(tx, call);
-        return appendVoicemail(twiml(), call.id, VOICEMAIL_PROMPT);
+        return plan(call.id, [voicemail(prompt("voicemail"))]);
       });
+      return { plan: out };
     }),
   );
 
-  r.post(
-    "/recording",
-    twilioWebhook(db, "/recording", async ({ params, query }) => {
-      if (params.RecordingStatus !== "completed" || !params.RecordingSid) return emptyResponse();
-      const kind = query.kind === "voicemail" ? "voicemail" : "call";
-      await db.transaction(async (tx) => {
-        const ctx = await loadCallContext(tx, query.callId);
-        if (!ctx) {
-          logger.warn({ callId: query.callId, recordingSid: params.RecordingSid }, "recording for unknown call");
-          return;
-        }
-        const duration = Number(params.RecordingDuration ?? "");
-        const channels = Number(params.RecordingChannels ?? "");
-        const inserted = await tx
-          .insert(inboxRecording)
-          .values({
-            callId: ctx.call.id,
-            twilioRecordingSid: params.RecordingSid!,
-            twilioRecordingUrl: params.RecordingUrl ?? null,
-            kind,
-            status: "pending",
-            durationS: Number.isFinite(duration) ? Math.round(duration) : null,
-            channels: Number.isFinite(channels) && channels > 0 ? channels : null,
-          })
-          .onConflictDoNothing({ target: inboxRecording.twilioRecordingSid })
-          .returning({ id: inboxRecording.id });
-        if (inserted.length === 0) return; // Twilio retry; already have it.
-
-        let conv = ctx.conv;
-        if (kind === "voicemail") {
-          await tx
-            .update(inboxCall)
-            .set({ outcome: "voicemail" })
-            .where(and(eq(inboxCall.id, ctx.call.id), ne(inboxCall.outcome, "after_hours")));
-          conv = await touchConversation(tx, ctx.conv.id, { preview: "Voicemail", unreadIncrement: true });
-          await publishInboxEvent(tx, signalFor("conversation.updated", conv));
-        }
-        await publishCall(tx, conv, ctx.call.id);
-      });
-      return emptyResponse();
-    }),
-  );
-
-  r.post(
-    "/status",
-    twilioWebhook(db, "/status", async ({ params }) => {
-      const status = params.CallStatus ?? "";
-      if (!FINAL_CALL_STATUSES.has(status) || !params.CallSid) return emptyResponse();
-      await db.transaction(async (tx) => {
-        const [call] = await tx.select().from(inboxCall).where(eq(inboxCall.twilioCallSid, params.CallSid!));
-        if (!call) return;
-        const duration = Number(params.CallDuration ?? "");
-        const neverAnswered = call.outcome === "in_progress" && !call.answeredAt;
-        await tx
-          .update(inboxCall)
-          .set({
-            endedAt: call.endedAt ?? new Date(),
-            ...(Number.isFinite(duration) ? { durationS: Math.round(duration) } : {}),
-            ...(neverAnswered && call.direction === "out" ? { outcome: status === "failed" ? "failed" : "missed" } : {}),
-          })
-          .where(eq(inboxCall.id, call.id));
-        if (neverAnswered && call.direction === "in") {
-          await markMissed(tx, call);
-        }
-        const [conv] = await tx.select().from(inboxConversation).where(eq(inboxConversation.id, call.conversationId));
-        if (conv) await publishCall(tx, conv, call.id);
-      });
-      return emptyResponse();
-    }),
-  );
-
-  /** Browser (Voice SDK) outbound call: the TwiML App's Voice URL. */
+  /** A staff browser placed a call. user_id comes from its SIP login, so it is trustworthy. */
   r.post(
     "/outbound",
-    twilioWebhook(db, "/outbound", async ({ params }) => {
-      const userId = userIdFromVoiceIdentity(params.From ?? params.Caller);
-      const callSid = params.CallSid;
-      if (!userId || !callSid) return twiml().say("Sorry, this call is not allowed.").hangup();
-
+    bridgeWebhook(db, "/outbound", VoiceOutboundBody, async (body) => {
       const [user] = await db
         .select({ id: adminUser.id, role: adminUser.role, permissionOverrides: adminUser.permissionOverrides })
         .from(adminUser)
-        .where(and(eq(adminUser.id, userId), eq(adminUser.isActive, true), isNull(adminUser.deletedAt)));
-      if (!user) return twiml().say("Sorry, this call is not allowed.").hangup();
+        .where(and(eq(adminUser.id, body.user_id), eq(adminUser.isActive, true), isNull(adminUser.deletedAt)));
+      if (!user) return { plan: refuse("call_not_allowed") };
       const caps = capsOf(user);
-      if (!caps.includes("calls.outbound")) return twiml().say("Sorry, you are not allowed to make calls.").hangup();
+      if (!caps.includes("calls.outbound")) return { plan: refuse("call_not_allowed") };
 
-      const numberId = params.callerNumberId;
-      const [num] =
-        numberId && UUID_RE.test(numberId)
-          ? await db
-              .select()
-              .from(inboxPhoneNumber)
-              .where(and(eq(inboxPhoneNumber.id, numberId), eq(inboxPhoneNumber.isActive, true)))
-          : [];
-      if (!num || num.channels === "whatsapp" || num.kind !== "phone" || !num.e164) {
-        return twiml().say("Sorry, that business number cannot make calls.").hangup();
-      }
-      const callerE164 = num.e164;
-      if (!(await hasNumberAccess(db, user.id, caps, num.id))) {
-        return twiml().say("Sorry, you cannot call from that business number.").hangup();
-      }
+      const [num] = UUID_RE.test(body.number_id)
+        ? await db.select().from(inboxPhoneNumber).where(eq(inboxPhoneNumber.id, body.number_id))
+        : [];
+      if (!isCallLine(num)) return { plan: refuse("call_not_allowed") };
+      if (!(await hasNumberAccess(db, user.id, caps, num.id))) return { plan: refuse("call_not_allowed") };
 
-      // "To" is a customer id or a phone number.
-      const rawTo = (params.To ?? "").trim();
+      // "to" is a customer id or a phone number.
+      const rawTo = body.to.trim();
       let customerId: string | null = null;
       let toNumber: string | null = null;
       if (UUID_RE.test(rawTo)) {
@@ -669,46 +589,147 @@ export function voiceWebhookRoutes(db: DbClient) {
       } else {
         toNumber = toE164(rawTo);
       }
-      if (!toNumber) return twiml().say("Sorry, that phone number is not valid.").hangup();
+      // Nigerian numbers only, never the premium ranges (rule 10).
+      if (!toNumber || !NIGERIAN_E164_RE.test(toNumber) || PREMIUM_PREFIXES.some((p) => toNumber!.startsWith(p))) {
+        logger.warn({ userId: user.id, to: last4(toNumber ?? rawTo) }, "outbound call refused: number not allowed");
+        return { plan: refuse("call_not_allowed") };
+      }
       const dialTo = toNumber;
 
-      return db.transaction(async (tx) => {
+      const out = await db.transaction(async (tx) => {
         const custId = customerId ?? (await findOrCreateCustomer(tx, dialTo, { source: "phone" })).id;
         const { conversation } = await findOrOpenConversation(tx, custId, num.id);
-        await tx
+        const inserted = await tx
           .insert(inboxCall)
           .values({
             conversationId: conversation.id,
             customerId: custId,
             phoneNumberId: num.id,
             teamId: conversation.teamId,
-            twilioCallSid: callSid,
+            providerCallId: body.call_id,
             direction: "out",
-            fromE164: callerE164,
+            fromE164: num.e164,
             toE164: dialTo,
             startedByUserId: user.id,
           })
-          .onConflictDoNothing({ target: inboxCall.twilioCallSid });
-        const [call] = await tx.select().from(inboxCall).where(eq(inboxCall.twilioCallSid, callSid));
-        const conv = await touchConversation(tx, conversation.id, { preview: "Outgoing call" });
-        await publishCall(tx, conv, call!.id);
-        await publishInboxEvent(tx, signalFor("conversation.updated", conv));
-        return twiml().dialNumber(dialTo, {
-          callerId: callerE164,
-          answerOnBridge: true,
-          timeout: 30,
-          record: "record-from-answer-dual",
-          recordingStatusCallback: voiceUrl("/recording", { kind: "call", callId: call!.id }),
-          action: voiceUrl("/dial-result", { callId: call!.id }),
-        });
+          .onConflictDoNothing({ target: inboxCall.providerCallId })
+          .returning({ id: inboxCall.id });
+        const [call] = await tx.select().from(inboxCall).where(eq(inboxCall.providerCallId, body.call_id));
+        if (inserted.length > 0) {
+          const conv = await touchConversation(tx, conversation.id, { preview: "Outgoing call" });
+          await publishCall(tx, conv, call!.id);
+          await publishInboxEvent(tx, signalFor("conversation.updated", conv));
+        }
+        return plan(
+          call!.id,
+          [
+            {
+              do: "dial",
+              toE164: call!.toE164,
+              callerE164: num.e164,
+              timeoutS: DIAL_TIMEOUT_S,
+              record: true,
+              notice: prompt("recording_notice"),
+            },
+          ],
+          num.maxConcurrentCalls,
+        );
       });
+      return { plan: out };
     }),
   );
 
-  /** <Record action>: without it Twilio would re-request the current URL. */
+  /** A recording file is ready: make its row (pending) and hand back a signed upload link. */
   r.post(
-    "/done",
-    twilioWebhook(db, "/done", async () => twiml().hangup()),
+    "/recording/upload-url",
+    bridgeWebhook(db, "/recording/upload-url", VoiceRecordingUploadUrlBody, async (body) => {
+      const [call] = UUID_RE.test(body.ms_call_id)
+        ? await db.select({ id: inboxCall.id }).from(inboxCall).where(eq(inboxCall.id, body.ms_call_id))
+        : [];
+      if (!call) throw new BusinessError("not_found", "call not found", 404);
+      await db
+        .insert(inboxRecording)
+        .values({
+          callId: call.id,
+          providerRecordingId: body.recording_id,
+          kind: body.kind,
+          status: "pending",
+          durationS: body.duration_s,
+          channels: body.channels,
+        })
+        .onConflictDoNothing({ target: inboxRecording.providerRecordingId });
+      const [rec] = await db.select().from(inboxRecording).where(eq(inboxRecording.providerRecordingId, body.recording_id));
+      if (!rec || rec.callId !== call.id) throw new BusinessError("conflict", "recording belongs to another call", 409);
+      const storageKey = recordingStorageKey(rec.id, rec.createdAt);
+      const reply: VoiceRecordingUploadUrlResponse = {
+        upload_url: await presignInboxRecordingPut(storageKey, body.content_type, { expiresIn: 15 * 60 }),
+        storage_key: storageKey,
+      };
+      return { json: reply };
+    }),
+  );
+
+  /** The upload finished: the recording is stored, and a voicemail shows in the thread. */
+  r.post(
+    "/recording/stored",
+    bridgeWebhook(db, "/recording/stored", VoiceRecordingStoredBody, async (body) => {
+      await db.transaction(async (tx) => {
+        const [rec] = await tx.select().from(inboxRecording).where(eq(inboxRecording.providerRecordingId, body.recording_id));
+        if (!rec) throw new BusinessError("not_found", "recording not found", 404);
+        const now = new Date();
+        const [stored] = await tx
+          .update(inboxRecording)
+          .set({ status: "stored", storageKey: recordingStorageKey(rec.id, rec.createdAt), processedAt: now, lastError: null })
+          // "failed" included: the worker gives up on a pending row after 24h, but the bridge keeps retrying for 7 days.
+          .where(and(eq(inboxRecording.id, rec.id), inArray(inboxRecording.status, ["pending", "failed"])))
+          .returning();
+        if (!stored) return; // a retry: already stored (or deleted by staff)
+
+        const ctx = await loadCallContext(tx, rec.callId);
+        if (!ctx) return;
+        let conv = ctx.conv;
+        if (rec.kind === "voicemail") {
+          await tx
+            .update(inboxCall)
+            .set({ outcome: "voicemail" })
+            .where(and(eq(inboxCall.id, ctx.call.id), ne(inboxCall.outcome, "after_hours")));
+          conv = await touchConversation(tx, ctx.conv.id, { preview: "Voicemail", unreadIncrement: true });
+          await publishInboxEvent(tx, signalFor("conversation.updated", conv));
+        }
+        await publishCall(tx, conv, ctx.call.id);
+        await publishInboxEvent(tx, signalFor("recording.processed", conv, rec.id));
+      });
+      return null;
+    }),
+  );
+
+  /** The call is over. */
+  r.post(
+    "/ended",
+    bridgeWebhook(db, "/ended", VoiceEndedBody, async (body) => {
+      await db.transaction(async (tx) => {
+        const [call] = await tx.select().from(inboxCall).where(eq(inboxCall.providerCallId, body.call_id));
+        if (!call) {
+          logger.warn({ callId: body.call_id }, "end of an unknown call");
+          return;
+        }
+        const neverAnswered = call.outcome === "in_progress" && !call.answeredAt;
+        await tx
+          .update(inboxCall)
+          .set({
+            endedAt: call.endedAt ?? new Date(),
+            durationS: body.duration_s,
+            ...(neverAnswered && call.direction === "out" ? { outcome: "missed" as const } : {}),
+          })
+          .where(eq(inboxCall.id, call.id));
+        if (neverAnswered && call.direction === "in") {
+          await markMissed(tx, call);
+        }
+        const [conv] = await tx.select().from(inboxConversation).where(eq(inboxConversation.id, call.conversationId));
+        if (conv) await publishCall(tx, conv, call.id);
+      });
+      return null;
+    }),
   );
 
   return r;
@@ -720,61 +741,76 @@ const PresenceBody = z.object({ available: z.boolean() });
 
 const TOKEN_TTL_S = 3600;
 
+/** Calls are set up on this server when the bridge and the browser-phone addresses are all known. */
+function voiceConfigured(): boolean {
+  return Boolean(
+    process.env.VOICE_BRIDGE_URL && process.env.VOICE_BRIDGE_SECRET && process.env.PBX_WSS_URL && process.env.PBX_SIP_DOMAIN,
+  );
+}
+
+/**
+ * coturn's shared-secret (TURN REST) logins: username "<unix expiry>:<user id>",
+ * credential = base64 HMAC-SHA1 of the username keyed with TURN_SHARED_SECRET.
+ * [] when TURN_URLS (or the secret) is not set.
+ */
+export function turnIceServers(userId: string, expiresAtS: number): VoiceTokenData["ice_servers"] {
+  const urls = (process.env.TURN_URLS ?? "")
+    .split(",")
+    .map((u) => u.trim())
+    .filter(Boolean);
+  const secret = process.env.TURN_SHARED_SECRET;
+  if (urls.length === 0 || !secret) return [];
+  const username = `${expiresAtS}:${userId}`;
+  const credential = crypto.createHmac("sha1", secret).update(username).digest("base64");
+  return [{ urls, username, credential }];
+}
+
 export function voiceAppRoutes(db: DbClient) {
   const r = new Hono();
   r.use("*", requireAuth());
 
-  /** Voice SDK access token for the signed-in user. */
-  r.get("/token", requireAnyCapability("calls.answer", "calls.outbound"), async (c) => {
-    const auth = c.get("auth");
-    const accountSid = process.env.TWILIO_ACCOUNT_SID;
-    const apiKeySid = process.env.TWILIO_API_KEY_SID;
-    const apiKeySecret = process.env.TWILIO_API_KEY_SECRET;
-    const appSid = process.env.TWILIO_TWIML_APP_SID;
-    if (!accountSid || !apiKeySid || !apiKeySecret || !appSid) {
-      throw new BusinessError("service_unavailable", "Phone calls are not configured on this server", 503);
-    }
-    const identity = voiceIdentityFor(auth.userId);
-    // The mobile app asks with ?platform=ios|android so Twilio can wake a closed phone.
-    const platform = c.req.query("platform");
-    const pushCredentialSid =
-      platform === "ios"
-        ? process.env.TWILIO_PUSH_CREDENTIAL_SID_IOS
-        : platform === "android"
-          ? process.env.TWILIO_PUSH_CREDENTIAL_SID_ANDROID
-          : undefined;
-    const token = voiceAccessToken({
-      accountSid,
-      apiKeySid,
-      apiKeySecret,
-      identity,
-      outgoingApplicationSid: appSid,
-      ttlSeconds: TOKEN_TTL_S,
-      incomingAllow: auth.capabilities.includes("calls.answer"),
-      ...(pushCredentialSid ? { pushCredentialSid } : {}),
-    });
-    return c.json({ data: { token, identity, ttl: TOKEN_TTL_S } });
-  });
+  /** A one-hour SIP login (minted by the bridge, never stored) plus TURN servers for the browser phone. */
+  r.get(
+    "/token",
+    requireAnyCapability("calls.answer", "calls.outbound"),
+    rateLimit({ points: 10, durationSeconds: 60, keyPrefix: "voice-token", keyFn: (c) => `user:${c.get("auth").userId}` }),
+    async (c) => {
+      const auth = c.get("auth");
+      if (!voiceConfigured()) {
+        throw new BusinessError("service_unavailable", "Phone calls are not configured on this server", 503);
+      }
+      const creds = await bridgeCredentials(auth.userId, auth.capabilities.includes("calls.answer"));
+      const nowS = Math.floor(Date.now() / 1000);
+      const expiresS = Math.floor(new Date(creds.expires_at).getTime() / 1000);
+      const ttl = Number.isFinite(expiresS) && expiresS > nowS ? Math.min(expiresS - nowS, TOKEN_TTL_S) : TOKEN_TTL_S;
+      const data: VoiceTokenData = {
+        provider: "asterisk",
+        wss_url: process.env.PBX_WSS_URL!,
+        sip_uri: `sip:${creds.username}@${process.env.PBX_SIP_DOMAIN}`,
+        username: creds.username,
+        password: creds.password,
+        ttl,
+        ice_servers: turnIceServers(auth.userId, nowS + ttl),
+      };
+      c.header("cache-control", "no-store");
+      return c.json({ data });
+    },
+  );
 
-  /** Heartbeat: the web app calls this every 30s while open. */
-  /** What this person last chose, so a new device starts in the same state. */
   // Is calling set up on this server at all? The admin's call bar hides itself
   // when it is not, so staff never see controls that cannot work.
   r.get("/status", (c) => {
-    const configured = Boolean(
-      process.env.TWILIO_ACCOUNT_SID &&
-        process.env.TWILIO_API_KEY_SID &&
-        process.env.TWILIO_API_KEY_SECRET &&
-        process.env.TWILIO_TWIML_APP_SID,
-    );
-    return c.json({ data: { configured } });
+    const data: VoiceStatusData = { configured: voiceConfigured(), provider: "asterisk" };
+    return c.json({ data });
   });
 
+  /** What this person last chose, so a new device starts in the same state. */
   r.get("/presence", requireCapability("calls.answer"), async (c) => {
     const [row] = await db.select().from(inboxPresence).where(eq(inboxPresence.userId, c.get("auth").userId));
     return c.json({ data: { available: row?.available ?? false, last_seen_at: row?.lastSeenAt ?? null } });
   });
 
+  /** Heartbeat: the web app calls this every 30s while open. */
   r.post("/presence", requireCapability("calls.answer"), async (c) => {
     const auth = c.get("auth");
     const body = PresenceBody.parse(await c.req.json());
@@ -787,9 +823,9 @@ export function voiceAppRoutes(db: DbClient) {
   });
 
   /**
-   * The browser accepted a ringing call. `:ref` is the inbox call id (the
-   * Client <Parameter name="callId">, i.e. call.customParameters.get("callId"))
-   * or the parent Twilio CallSid. First accept wins.
+   * The browser accepted a ringing call. `:ref` is the inbox call id (the SIP
+   * header X-MS-Call-Id) or the provider call id. First accept wins; the
+   * bridge's /ring-result is the authority, this confirms it for the UI.
    */
   r.post("/calls/:ref/accepted", requireCapability("calls.answer"), async (c) => {
     const auth = c.get("auth");
@@ -799,7 +835,7 @@ export function voiceAppRoutes(db: DbClient) {
       const [call] = await tx
         .select()
         .from(inboxCall)
-        .where(UUID_RE.test(ref) ? eq(inboxCall.id, ref) : eq(inboxCall.twilioCallSid, ref));
+        .where(UUID_RE.test(ref) ? eq(inboxCall.id, ref) : eq(inboxCall.providerCallId, ref));
       if (!call || call.direction !== "in") throw new BusinessError("not_found", "call not found", 404);
       // Fresh permissions (not the JWT): must see the conversation, still hold
       // calls.answer, and be in the team being rung (unless they see everything).
@@ -830,19 +866,20 @@ export function voiceAppRoutes(db: DbClient) {
   });
 
   /**
-   * Transfer a call I answered to another team. The customer's leg is sent to
-   * /transfer (rings that team); my own leg ends.
+   * Transfer a call I answered to another team. The bridge takes my leg off
+   * and runs the new plan for the caller: "please hold", then ring that team
+   * (voicemail if nobody is online).
    */
   r.post("/calls/:ref/transfer", requireCapability("calls.answer"), async (c) => {
     const auth = c.get("auth");
     const ref = c.req.param("ref");
     const { team_id } = z.object({ team_id: z.string().uuid() }).parse(await c.req.json());
-    const cfg = twilioRestConfigFromEnv();
+    const cfg = bridgeConfigFromEnv();
     if (!cfg) throw new BusinessError("service_unavailable", "Phone calls are not configured on this server", 503);
     const [call] = await db
       .select()
       .from(inboxCall)
-      .where(UUID_RE.test(ref) ? eq(inboxCall.id, ref) : eq(inboxCall.twilioCallSid, ref));
+      .where(UUID_RE.test(ref) ? eq(inboxCall.id, ref) : eq(inboxCall.providerCallId, ref));
     if (!call || call.direction !== "in" || call.answeredByUserId !== auth.userId) {
       throw new BusinessError("not_found", "call not found", 404);
     }
@@ -853,18 +890,26 @@ export function voiceAppRoutes(db: DbClient) {
     if (!team) throw new BusinessError("validation_failed", "Pick a team to transfer to", 400);
 
     // Back to "ringing" for the new team, so their accept works; remember who had it.
-    await db
-      .update(inboxCall)
-      .set({ outcome: "in_progress", answeredByUserId: null, teamId: team_id })
-      .where(eq(inboxCall.id, call.id));
-    try {
-      await redirectCall(cfg, call.twilioCallSid, voiceUrl("/transfer", { callId: call.id, teamId: team_id }));
-    } catch (err) {
-      // Put it back: the caller is still talking to this staff member.
-      await db
+    const restore = () =>
+      db
         .update(inboxCall)
         .set({ outcome: "answered", answeredByUserId: auth.userId, teamId: call.teamId })
         .where(eq(inboxCall.id, call.id));
+    let steps: CallStep[];
+    try {
+      steps = await db.transaction(async (tx) => {
+        const [reset] = await tx
+          .update(inboxCall)
+          .set({ outcome: "in_progress", answeredByUserId: null, teamId: team_id })
+          .where(eq(inboxCall.id, call.id))
+          .returning();
+        const ctx = await loadCallContext(tx, reset!.id);
+        return [play(prompt("hold_transfer")), ...(await ringTeam(tx, ctx!, team_id))];
+      });
+      await bridgeRedirect(call.providerCallId, plan(call.id, steps), cfg);
+    } catch (err) {
+      // Put it back: the caller is still talking to this staff member.
+      await restore();
       logger.warn({ err, callId: call.id }, "call transfer failed");
       throw new BusinessError("conflict", "Couldn't transfer the call — it may have just ended", 409);
     }

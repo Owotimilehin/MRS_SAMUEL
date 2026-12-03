@@ -39,11 +39,21 @@ const Env = z.object({
    */
   WA_FLOW_PRIVATE_KEY_B64: z.preprocess(emptyToUndef, z.string().optional()),
   WA_FLOW_PRIVATE_KEY_PASSPHRASE: z.preprocess(emptyToUndef, z.string().optional()),
-  TWILIO_ACCOUNT_SID: z.preprocess(emptyToUndef, z.string().optional()),
-  TWILIO_API_KEY_SID: z.preprocess(emptyToUndef, z.string().optional()),
-  TWILIO_API_KEY_SECRET: z.preprocess(emptyToUndef, z.string().optional()),
-  TWILIO_AUTH_TOKEN: z.preprocess(emptyToUndef, z.string().optional()),
-  TWILIO_TWIML_APP_SID: z.preprocess(emptyToUndef, z.string().optional()),
+  /**
+   * Phone calls (suite spec 16): PressOne + our Asterisk voice server. All optional; with any of the
+   * first four unset, /v1/inbox/voice/status says "not configured" and the call bar hides itself.
+   *   VOICE_BRIDGE_URL     the bridge's base URL (https://pbx.<domain>/bridge)
+   *   VOICE_BRIDGE_SECRET  shared HMAC signing secret, same value on the voice server. Secret.
+   *   PBX_WSS_URL, PBX_SIP_DOMAIN  where the browser phone connects
+   *   TURN_URLS            coturn addresses, comma-separated; unset = no TURN servers handed out
+   *   TURN_SHARED_SECRET   coturn's shared secret for time-limited logins. Secret.
+   */
+  VOICE_BRIDGE_URL: z.preprocess(emptyToUndef, z.string().url().optional()),
+  VOICE_BRIDGE_SECRET: z.preprocess(emptyToUndef, z.string().optional()),
+  PBX_WSS_URL: z.preprocess(emptyToUndef, z.string().optional()),
+  PBX_SIP_DOMAIN: z.preprocess(emptyToUndef, z.string().optional()),
+  TURN_URLS: z.preprocess(emptyToUndef, z.string().optional()),
+  TURN_SHARED_SECRET: z.preprocess(emptyToUndef, z.string().optional()),
   // Fireflies.ai webhook signing secret (call transcripts). Unset → the webhook answers 401.
   FIREFLIES_WEBHOOK_SECRET: z.preprocess(emptyToUndef, z.string().optional()),
 });

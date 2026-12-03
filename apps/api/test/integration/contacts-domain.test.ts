@@ -373,7 +373,7 @@ describe("contacts domain", () => {
       conversationId: conv!.id,
       customerId: caller,
       phoneNumberId: lineId,
-      twilioCallSid: "CA-test-domain-1",
+      providerCallId: "itest-domain-1",
       direction: "in",
       fromE164: "+2347005550171",
       toE164: "+2347005550999",

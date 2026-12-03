@@ -120,17 +120,17 @@ services:
       WA_FLOW_PRIVATE_KEY_B64: ${WA_FLOW_PRIVATE_KEY_B64:-}
       WA_FLOW_PRIVATE_KEY_PASSPHRASE: ${WA_FLOW_PRIVATE_KEY_PASSPHRASE:-}
       INBOX_TEMPLATE_LANGUAGE: ${INBOX_TEMPLATE_LANGUAGE:-}
-      # Unified inbox: phone calls (Twilio). Empty = calling is off and the
-      # call bar stays hidden.
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      TWILIO_API_KEY_SID: ${TWILIO_API_KEY_SID:-}
-      TWILIO_API_KEY_SECRET: ${TWILIO_API_KEY_SECRET:-}
-      TWILIO_TWIML_APP_SID: ${TWILIO_TWIML_APP_SID:-}
-      TWILIO_PUSH_CREDENTIAL_SID_IOS: ${TWILIO_PUSH_CREDENTIAL_SID_IOS:-}
+      # Unified inbox: phone calls (PressOne + our Asterisk voice server, suite
+      # spec 16). Empty = calling is off and the call bar stays hidden.
+      # VOICE_BRIDGE_SECRET and TURN_SHARED_SECRET are secrets.
+      VOICE_BRIDGE_URL: ${VOICE_BRIDGE_URL:-}
+      VOICE_BRIDGE_SECRET: ${VOICE_BRIDGE_SECRET:-}
+      PBX_WSS_URL: ${PBX_WSS_URL:-}
+      PBX_SIP_DOMAIN: ${PBX_SIP_DOMAIN:-}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
       # Fireflies.ai call transcripts: signs its "transcript ready" webhook.
       FIREFLIES_WEBHOOK_SECRET: ${FIREFLIES_WEBHOOK_SECRET:-}
-      TWILIO_PUSH_CREDENTIAL_SID_ANDROID: ${TWILIO_PUSH_CREDENTIAL_SID_ANDROID:-}
       # Instagram feed (optional).
       IG_ACCESS_TOKEN: ${IG_ACCESS_TOKEN:-}
       IG_BUSINESS_ACCOUNT_ID: ${IG_BUSINESS_ACCOUNT_ID:-}
@@ -199,8 +199,9 @@ services:
       META_SYSTEM_USER_TOKEN: ${META_SYSTEM_USER_TOKEN:-}
       META_GRAPH_VERSION: ${META_GRAPH_VERSION:-}
       INBOX_TEMPLATE_LANGUAGE: ${INBOX_TEMPLATE_LANGUAGE:-}
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      # Voice server health check every 5 minutes (Telegram alert to the owner). Empty = off.
+      VOICE_BRIDGE_URL: ${VOICE_BRIDGE_URL:-}
+      VOICE_BRIDGE_SECRET: ${VOICE_BRIDGE_SECRET:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       INBOX_SUMMARY_MODEL: ${INBOX_SUMMARY_MODEL:-}
       # Fireflies.ai call transcripts and summaries. Empty = off.
