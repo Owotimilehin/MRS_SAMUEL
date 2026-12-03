@@ -108,3 +108,11 @@ describe("bridge HTTP server", () => {
     expect((await s.call("GET", "/credentials")).status).toBe(405);
   });
 });
+
+describe("listening on several addresses", () => {
+  it("parses a comma-separated host list, dropping blanks and repeats", async () => {
+    const { parseHttpHosts } = await import("./http.js");
+    expect(parseHttpHosts("127.0.0.1, 172.17.0.1,,127.0.0.1 ")).toEqual(["127.0.0.1", "172.17.0.1"]);
+    expect(parseHttpHosts(" ")).toEqual([]);
+  });
+});

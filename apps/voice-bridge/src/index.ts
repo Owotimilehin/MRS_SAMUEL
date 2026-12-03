@@ -10,7 +10,7 @@ import { ConfigError, loadConfig, type BridgeConfig } from "./config.js";
 import { Credentials } from "./credentials.js";
 import { FallbackSweep } from "./fallback-sweep.js";
 import { spawnFfmpeg } from "./files.js";
-import { startHttpServer } from "./http.js";
+import { startHttpServers } from "./http.js";
 import { createLogger } from "./log.js";
 import { PlanRunner } from "./plan-runner.js";
 import { EventQueue } from "./queue.js";
@@ -112,7 +112,7 @@ async function main(): Promise<void> {
     logger,
   });
 
-  const server = await startHttpServer(
+  const server = await startHttpServers(
     {
       secret: config.voiceBridgeSecret,
       logger,
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
     config.httpHost,
     config.httpPort,
   );
-  logger.info({ host: config.httpHost, port: config.httpPort }, "http listening");
+  logger.info({ hosts: server.hosts, port: config.httpPort }, "http listening");
 
   await ari.connect();
   await credentials.cleanupLeftovers().catch((err: Error) =>

@@ -33,7 +33,7 @@ Optional, with defaults that match the voice server layout below:
 |---|---|---|
 | `ARI_URL` | `http://127.0.0.1:8088/ari` | ARI base (HTTP and WebSocket) |
 | `ARI_APP` | `msvoice` | Stasis application name |
-| `BRIDGE_HTTP_HOST` | `127.0.0.1` | Where the bridge's HTTP server listens |
+| `BRIDGE_HTTP_HOST` | `127.0.0.1` | Where the bridge's HTTP server listens. A comma-separated list is allowed: on the shared suite server it is `127.0.0.1,172.17.0.1` (loopback for the healthcheck, Docker's bridge gateway so the suite API container can reach it). Never a public address |
 | `BRIDGE_HTTP_PORT` | `8090` | |
 | `BRIDGE_SPOOL_DIR` | `/var/spool/ms-bridge` | `queue/events.jsonl`, `pending/`, `failed/`, `emergency/`, `rejected/` |
 | `ASTERISK_RECORDING_DIR` | `/var/spool/asterisk/recording` | Where Asterisk writes ARI recordings (`<name>.wav`) |

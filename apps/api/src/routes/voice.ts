@@ -276,6 +276,16 @@ async function loadMenu(db: DbExecutor, menuId: string | null) {
 type Menu = NonNullable<Awaited<ReturnType<typeof loadMenu>>>;
 type MenuOption = Menu["options"][number];
 
+/**
+ * A menu only runs when callers can hear it: it needs options AND a recorded
+ * greeting. The voice server cannot read typed text aloud, so a menu without a
+ * recording would be silence followed by a wait; the call rings the default
+ * team instead.
+ */
+function usableMenu(menu: Menu | null): menu is Menu {
+  return !!menu && menu.options.length > 0 && !!menu.menu.greetingAudioKey;
+}
+
 /** The option used when the caller presses nothing: the lowest digit. */
 function defaultOption(options: readonly MenuOption[]): MenuOption | null {
   const numeric = options.filter((o) => /^\d$/.test(o.digit)).sort((a, b) => Number(a.digit) - Number(b.digit));
@@ -391,6 +401,9 @@ async function runOption(db: DbExecutor, ctx: CallCtx, option: MenuOption): Prom
       if (option.teamId) await db.update(inboxCall).set({ teamId: option.teamId }).where(eq(inboxCall.id, ctx.call.id));
       return [voicemail(prompt("leave_message"))];
     case "play":
+      // No recording to play (the voice server cannot read text aloud): ring the
+      // default team rather than hang up on the caller.
+      if (!option.audioKey) return ringTeam(db, ctx, option.teamId ?? ctx.num.defaultTeamId);
       // Informational only: not a missed call, so no WhatsApp follow-up.
       await db
         .update(inboxCall)
@@ -477,7 +490,7 @@ export function voiceWebhookRoutes(db: DbClient) {
 
         const steps: CallStep[] = [play(prompt("recording_notice"))];
         const menu = await loadMenu(tx, num.ivrMenuId);
-        if (!menu || menu.options.length === 0) steps.push(...(await ringTeam(tx, ctx, num.defaultTeamId)));
+        if (!usableMenu(menu)) steps.push(...(await ringTeam(tx, ctx, num.defaultTeamId)));
         else steps.push(await menuGather(menu, 1));
         return plan(call!.id, steps, num.maxConcurrentCalls);
       });
@@ -494,7 +507,7 @@ export function voiceWebhookRoutes(db: DbClient) {
         if (!ctx) return refuse("trouble");
         const id = ctx.call.id;
         const menu = await loadMenu(tx, ctx.num.ivrMenuId);
-        if (!menu || menu.options.length === 0) return plan(id, await ringTeam(tx, ctx, ctx.num.defaultTeamId));
+        if (!usableMenu(menu)) return plan(id, await ringTeam(tx, ctx, ctx.num.defaultTeamId));
 
         const digits = body.digits?.trim();
         const chosen = digits ? menu.options.find((o) => o.digit === digits) : undefined;

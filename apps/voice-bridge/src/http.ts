@@ -141,3 +141,29 @@ export function startHttpServer(d: HttpDeps, host: string, port: number): Promis
     server.listen(port, host, () => resolve(server));
   });
 }
+
+/** "127.0.0.1, 172.17.0.1" → ["127.0.0.1", "172.17.0.1"] (no blanks, no repeats). */
+export function parseHttpHosts(value: string): string[] {
+  return [...new Set(value.split(",").map((h) => h.trim()).filter(Boolean))];
+}
+
+/**
+ * Listen on every address in a comma-separated list. On a shared server the
+ * bridge listens on loopback (for the healthcheck) and on Docker's bridge
+ * gateway (so the suite API container can reach it), and on nothing public.
+ * If any address cannot be bound, the ones already open are closed and the
+ * start fails: a half-listening bridge would look healthy while the API
+ * cannot reach it.
+ */
+export async function startHttpServers(d: HttpDeps, hosts: string, port: number): Promise<{ hosts: string[]; close(): void }> {
+  const list = parseHttpHosts(hosts);
+  if (list.length === 0) throw new Error("BRIDGE_HTTP_HOST names no address to listen on");
+  const servers: Server[] = [];
+  try {
+    for (const host of list) servers.push(await startHttpServer(d, host, port));
+  } catch (err) {
+    for (const s of servers) s.close();
+    throw err;
+  }
+  return { hosts: list, close: () => servers.forEach((s) => s.close()) };
+}

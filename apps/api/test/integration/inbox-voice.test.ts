@@ -46,6 +46,7 @@ describe("unified inbox — voice bridge webhooks", () => {
   let agentId: string;
   let agentCookie: string;
   let seq = 0;
+  let menuId: string;
   const bridgeCalls: BridgeCall[] = [];
 
   /** POST a JSON body to /v1/voice/<path>, signed as the bridge signs it. */
@@ -63,7 +64,9 @@ describe("unified inbox — voice bridge webhooks", () => {
       body: raw,
     });
     const text = await res.text();
-    return { status: res.status, json: text ? (JSON.parse(text) as unknown) : null };
+    // A refusal (403) answers in plain text, not JSON.
+    const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
+    return { status: res.status, json: text && isJson ? (JSON.parse(text) as unknown) : null };
   }
 
   async function planFrom(path: string, body: unknown): Promise<CallPlan> {
@@ -136,10 +139,15 @@ describe("unified inbox — voice bridge webhooks", () => {
     // Never open: a profile with no rules.
     const [closed] = await db.insert(inboxHoursProfile).values({ name: "Closed" }).returning();
 
-    const [menu] = await db.insert(inboxIvrMenu).values({ name: "Main", greetingText: "Press 1 for orders." }).returning();
+    // A menu only runs when it has a recorded greeting (callers cannot hear typed text).
+    const [menu] = await db
+      .insert(inboxIvrMenu)
+      .values({ name: "Main", greetingText: "Press 1 for orders.", greetingAudioKey: "inbox/greetings/main.mp3" })
+      .returning();
+    menuId = menu!.id;
     await db.insert(inboxIvrOption).values([
       { menuId: menu!.id, digit: "1", label: "Orders", action: "ring_team", teamId },
-      { menuId: menu!.id, digit: "9", label: "Address", action: "play", playText: "We are in Lekki." },
+      { menuId: menu!.id, digit: "9", label: "Address", action: "play", playText: "We are in Lekki.", audioKey: "inbox/greetings/address.mp3" },
     ]);
 
     const [n1] = await db
@@ -329,6 +337,33 @@ describe("unified inbox — voice bridge webhooks", () => {
     expect(call.outcome).toBe("information");
     expect(call.durationS).toBe(12);
     expect(call.endedAt).not.toBeNull();
+  });
+
+  it("a menu with no recorded greeting is skipped: the call goes straight to the team", async () => {
+    await db.update(inboxIvrMenu).set({ greetingAudioKey: null }).where(eq(inboxIvrMenu.id, menuId));
+    try {
+      const plan = await planFrom("/incoming", incoming("+2348100000001"));
+      // Nobody is online yet, so "the team" means voicemail; what matters is there is no gather.
+      expect(kinds(plan)).toEqual(["play", "voicemail"]);
+      expect(prompts(plan)).toEqual(["recording_notice", "voicemail"]);
+    } finally {
+      await db.update(inboxIvrMenu).set({ greetingAudioKey: "inbox/greetings/main.mp3" }).where(eq(inboxIvrMenu.id, menuId));
+    }
+  });
+
+  it("a play option with no recording rings the team instead of hanging up", async () => {
+    await db.update(inboxIvrOption).set({ audioKey: null }).where(and(eq(inboxIvrOption.menuId, menuId), eq(inboxIvrOption.digit, "9")));
+    try {
+      const start = await planFrom("/incoming", incoming("+2348100000001"));
+      const plan = await planFrom("/menu", { ms_call_id: start.msCallId, digits: "9", attempt: 1 });
+      expect(kinds(plan)).toEqual(["voicemail"]);
+      expect((await callById(start.msCallId!)).outcome).toBe("missed");
+    } finally {
+      await db
+        .update(inboxIvrOption)
+        .set({ audioKey: "inbox/greetings/address.mp3" })
+        .where(and(eq(inboxIvrOption.menuId, menuId), eq(inboxIvrOption.digit, "9")));
+    }
   });
 
   it("a call that ends while still in progress is marked missed", async () => {

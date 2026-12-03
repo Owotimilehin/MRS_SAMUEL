@@ -152,6 +152,11 @@ services:
       timeout: 3s
       retries: 12
       start_period: 10s
+    # The voice bridge runs on this same server, outside this compose project (infra/pbx).
+    # It listens on Docker's bridge gateway, which this name resolves to:
+    # VOICE_BRIDGE_URL=http://host.docker.internal:8090/bridge
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   worker:
@@ -218,6 +223,11 @@ services:
         condition: service_healthy
       migrator:
         condition: service_completed_successfully
+    # The voice bridge runs on this same server, outside this compose project (infra/pbx).
+    # It listens on Docker's bridge gateway, which this name resolves to:
+    # VOICE_BRIDGE_URL=http://host.docker.internal:8090/bridge
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   admin:
