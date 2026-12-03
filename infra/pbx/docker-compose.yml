@@ -1,0 +1,235 @@
+# The voice stack (spec 16): Asterisk, the voice bridge, coturn, and a tiny
+# WebSocket proxy. Read README.md here first.
+#
+# Runs ON THE SUITE SERVER, as its own Compose project "pbx", started by the
+# deploy user (not root):
+#
+#   docker compose -p pbx -f /opt/mrs-samuel/infra/pbx/docker-compose.yml up -d --build
+#
+# It shares nothing with the suite's project ("mrs-samuel"): its own project
+# name, images, volumes and containers. A suite deploy (hard reset + the root
+# compose file) never restarts anything here; changes in this folder only
+# take effect when the command above is run again.
+#
+# Every service uses the host's network (audio needs a wide UDP port range).
+# Nothing publishes ports. What listens where:
+#   asterisk  0.0.0.0:5061/tcp (SIP TLS, PressOne), 0.0.0.0:10000-20000/udp (audio),
+#             127.0.0.1:8088 (HTTP: ARI + /ws; never public)
+#   wsproxy   127.0.0.1:8089 (only /ws; the Cloudflare Tunnel points here)
+#   bridge    127.0.0.1:8090 and 172.17.0.1:8090 (the suite API container
+#             reaches it as http://host.docker.internal:8090/bridge)
+#   coturn    PUBLIC_IP + 127.0.0.1 :3478 udp/tcp, relay 24000-28999/udp
+#
+# Settings and secrets: /opt/pbx/.env (owned by the deploy user, mode 600;
+# names in env.example). Never in this repo.
+#
+# Fixed IDs shared across containers:
+#   2000 = asterisk (uid and gid; group of every shared folder)
+#   2001 = bridge   (uid; member of group 2000)
+#   2002 = coturn   (uid; ROOT-STEPS.md's relay guard matches on it)
+#   2003 = wsproxy  (uid)
+#
+# Resource caps keep the whole stack well under 1 GB and 2.5 CPUs so it can
+# never starve the shop (about 640 MB of memory in total).
+
+name: pbx
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-env: &env
+  env_file:
+    - path: /opt/pbx/.env
+      required: true
+
+services:
+  # One-shot: creates the shared folders with the right owners before
+  # anything else starts. Safe on every start.
+  volume-init:
+    image: alpine:3.20
+    network_mode: none
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 32m
+    cpus: 0.25
+    logging: *logging
+    volumes:
+      - asterisk-spool:/v/spool
+      - sound-cache:/v/cache
+      - bridge-spool:/v/bridge
+      - asterisk-tls:/v/tls
+      - asterisk-logs:/v/logs
+    command:
+      - /bin/sh
+      - -euc
+      - |
+        mkdir -p /v/spool/ms-fallback /v/spool/recording
+        chown 2000:2000 /v/spool /v/spool/ms-fallback /v/spool/recording
+        chmod 2775 /v/spool /v/spool/ms-fallback /v/spool/recording
+        chown 2001:2000 /v/cache
+        chmod 2775 /v/cache
+        chown 2001:2000 /v/bridge
+        chmod 2770 /v/bridge
+        chown 2000:2000 /v/tls /v/logs
+        chmod 0700 /v/tls
+        chmod 0750 /v/logs
+        echo "volumes ready"
+
+  asterisk:
+    build:
+      context: .
+      dockerfile: asterisk/Dockerfile
+    image: pbx-asterisk:local
+    <<: *env
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 320m
+    cpus: 1.0
+    pids_limit: 512
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    volumes:
+      # Shared with the bridge, same paths, both read and write:
+      #   recording/   ARI call recordings
+      #   ms-fallback/ voicemails Asterisk takes alone when the bridge is down
+      - asterisk-spool:/var/spool/asterisk
+      - sound-cache:/var/lib/asterisk/sounds/ms-cache
+      # Built-in prompts from this repo (Playback(ms/ms-trouble), sound:ms/<file>).
+      - ./sounds:/var/lib/asterisk/sounds/ms:ro
+      # The self-signed TLS certificate for 5061, made once by the entrypoint.
+      - asterisk-tls:/var/lib/asterisk/tls
+      # messages.log and security.log (ROOT-STEPS.md: optional fail2ban reads it).
+      - asterisk-logs:/var/log/asterisk
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'pjsip show transport transport-tls' | grep -q transport-tls"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+
+  bridge:
+    build:
+      context: ../..
+      dockerfile: apps/voice-bridge/Dockerfile
+    image: pbx-voice-bridge:local
+    <<: *env
+    network_mode: host
+    restart: unless-stopped
+    user: "2001:2001"
+    group_add: ["2000"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 224m
+    cpus: 0.75
+    pids_limit: 256
+    environment:
+      # Fixed values for this layout (not secrets). The bridge's defaults
+      # should match; they are spelled out so the layout is visible here.
+      ARI_URL: http://127.0.0.1:8088/ari
+      ARI_APP: msvoice
+      # Where the bridge's HTTP server listens. 172.17.0.1 is Docker's default
+      # bridge gateway (docker0), which is what host.docker.internal resolves
+      # to inside the suite API container. Check it on the server with:
+      #   ip -4 addr show docker0
+      # and change it here if Docker's default network uses another range.
+      BRIDGE_HTTP_HOST: 127.0.0.1,172.17.0.1
+      BRIDGE_HTTP_PORT: "8090"
+      VOICE_SOUNDS_DIR: /var/lib/asterisk/sounds/ms
+      VOICE_SOUND_CACHE_DIR: /var/lib/asterisk/sounds/ms-cache
+      ASTERISK_SOUNDS_ROOT: /var/lib/asterisk/sounds
+      ASTERISK_RECORDING_DIR: /var/spool/asterisk/recording
+      ASTERISK_FALLBACK_DIR: /var/spool/asterisk/ms-fallback
+      BRIDGE_SPOOL_DIR: /var/spool/ms-bridge
+      TRUNK_ENDPOINT: signals
+      RING_TONE_ZONE: uk
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      NODE_ENV: production
+    # The bridge lets live calls finish (up to 10 minutes) when stopped.
+    stop_grace_period: 11m
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    volumes:
+      - asterisk-spool:/var/spool/asterisk
+      - sound-cache:/var/lib/asterisk/sounds/ms-cache
+      - ./sounds:/var/lib/asterisk/sounds/ms:ro
+      - bridge-spool:/var/spool/ms-bridge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8090/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+  coturn:
+    image: coturn/coturn:4.6.3
+    <<: *env
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    user: "2002:2002"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 128
+    entrypoint: ["/bin/sh", "/pbx/coturn-entrypoint.sh"]
+    volumes:
+      - ./coturn/turnserver.conf.tmpl:/pbx/turnserver.conf.tmpl:ro
+      - ./coturn/coturn-entrypoint.sh:/pbx/coturn-entrypoint.sh:ro
+      - ./scripts/render-template.sh:/pbx/render-template.sh:ro
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+    healthcheck:
+      # A STUN binding request to coturn itself (the tool ships in the image).
+      test: ["CMD", "turnutils_stunclient", "-p", "3478", "127.0.0.1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging: *logging
+
+  # Publishes ONLY /ws (the SIP WebSocket) to the Cloudflare Tunnel. Pointing
+  # the tunnel straight at Asterisk's 8088 would also expose /ari.
+  wsproxy:
+    image: caddy:2.10-alpine
+    network_mode: host
+    restart: unless-stopped
+    user: "2003:2003"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 48m
+    cpus: 0.25
+    pids_limit: 64
+    environment:
+      XDG_DATA_HOME: /tmp/data
+      XDG_CONFIG_HOME: /tmp/config
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -S -O /dev/null http://127.0.0.1:8089/probe 2>&1 | grep -q ' 404'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *logging
+
+volumes:
+  asterisk-spool:
+  sound-cache:
+  bridge-spool:
+  asterisk-tls:
+  asterisk-logs:
