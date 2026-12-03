@@ -115,6 +115,20 @@ Three rules shape the design:
 - **The API decides, the bridge executes.** At each step the bridge asks the API "what next?" and gets back a short list of steps. This is the shape the Twilio code had (Twilio asked a webhook and got TwiML), so the decision code carries over nearly line for line.
 - **A call is never lost.** If the bridge or the API is down, Asterisk itself answers, apologises and takes a voicemail to local disk (section 9, rules 12 and 13).
 
+### 3.0 Where it runs (owner decision, 3 Dec 2026): the existing suite server
+
+The owner chose to run the voice stack on the **existing suite server**, not a new Droplet. Suite updates are deployed out of hours, so they do not disturb calls. `infra/pbx/README.md` and `infra/pbx/ROOT-STEPS.md` are the authority for the server layout. Where sections 3.1, 3.3, 3.4 and 5.6 below describe a separate Droplet, this section wins:
+
+- **No new server, Reserved IP, DNS record, Caddy certificate or cloud-init.** The stack is its own Compose project (`pbx`), run by the deploy user from `/opt/mrs-samuel/infra/pbx`, so a suite deploy never restarts Asterisk. Its settings file lives in `/opt/pbx`.
+- **Browsers** reach `wss://pbx.mrssamuel.com/ws` through the **Cloudflare Tunnel the suite already uses**. A tiny local proxy (`127.0.0.1:8089`) passes only `/ws` to Asterisk, so the tunnel can never expose Asterisk's control interface. One step in Cloudflare Zero Trust adds the hostname.
+- **The bridge is not on the internet at all.** The suite API reaches it at `http://host.docker.internal:8090/bridge` (Docker's bridge gateway); the bridge reaches the API at `http://127.0.0.1:3001`. `SUITE_SERVER_IP` is gone.
+- **PressOne** allow-lists the server's own public address. The trunk's TLS certificate is self-signed to start with; if PressOne refuses it, the fallbacks are in the README.
+- **TURN** is plain (no TLS) on 3478, addressed by IP: `TURN_URLS=turn:<public ip>:3478?transport=udp,turn:<public ip>:3478?transport=tcp`.
+- **Ports opened to the internet:** TCP 5061 from PressOne's addresses only; UDP 10000 to 20000 (call audio); UDP and TCP 3478 (TURN); UDP 24000 to 28999 (TURN relay). Nothing else. A firewall rule fences the TURN relay so it can only reach Asterisk's audio ports on this server.
+- **Limits:** every service has memory and CPU caps (about 650 MB in total) so the phone system cannot starve the shop. The first Asterisk build compiles from source and takes 45 to 90 minutes; run it out of hours.
+- **Root is needed once**, for the short list in `ROOT-STEPS.md` (a folder, the firewall openings, the relay fence). The owner has root.
+- **Trade-off accepted:** the phone ports are open on the machine that holds the shop database, and the server is shared with another business. Moving the stack to its own server later is a small job (README, "Moving to its own server later").
+
 ### 3.1 The voice server
 
 - Droplet: **1 vCPU / 2 GB** (`s-1vcpu-2gb`, $12 a month, about $14.40 with weekly backups), Ubuntu 24.04 LTS, **LON1** (108 ms round trip to `sip.trunk.pressone.co`, measured 3 Dec 2026, no loss). A **Reserved IP**: it is the address on PressOne's allow list.
@@ -471,9 +485,9 @@ The code is built in one go, as four parallel pieces that meet at the contract i
 Then, in order, each needing the owner:
 
 1. Merge the build PR (deploys the suite side; calls stay "not configured" until the env values are set).
-2. PressOne: NIN approved → switch to Business annual → enable Developer Mode → create the API key → top up the wallet.
-3. Create the Droplet, Reserved IP and DNS records (paid; owner approves). Put `/opt/pbx/.env` in place. Bring the server up.
-4. PressOne side (section 3.4): policy, trunk, read the addresses. **Do not route the number yet.**
+2. PressOne: NIN is approved (3 Dec 2026) → switch to Business annual → enable Developer Mode → create the API key → top up the wallet.
+3. On the suite server, out of hours: the owner runs `infra/pbx/ROOT-STEPS.md` and fills in the settings file; then `scripts/preflight.sh`, build and start the `pbx` project, `scripts/check.sh`. Add the tunnel hostname in Cloudflare. Add the six suite-side values to the suite's settings and restart the api and worker.
+4. PressOne side (section 3.4, with the server's public address): policy (₦5,000 daily cap), trunk, read the addresses, run the firewall script again. **Do not route the number yet.**
 5. Test with the number routed to the trunk in a quiet hour; run section 13.
 6. Leave the number routed. Remove the Twilio values from the suite server's `.env`; release the two US Twilio test numbers.
 

@@ -358,7 +358,9 @@ export const createSipPhone: CreateSipPhone = async (token, events) => {
 
   const ua: UserAgent = new UA({
     uri,
-    transportOptions: { server: token.wss_url },
+    // The socket runs through a proxy that closes idle WebSockets after about
+    // 100 seconds; a keep-alive every 30 seconds holds it open between calls.
+    transportOptions: { server: token.wss_url, keepAliveInterval: 30 },
     authorizationUsername: token.username,
     authorizationPassword: token.password,
     sessionDescriptionHandlerFactoryOptions: { peerConnectionConfiguration: peerConnectionConfiguration(token) },
