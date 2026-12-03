@@ -32,7 +32,8 @@ export interface NumberInput {
   waba_id: string | null;
   wa_phone_number_id: string | null;
   wa_fallback_number_id: string | null;
-  voice_provider: string | null;
+  /** PressOne through our Asterisk voice server, or none (suite spec 16). */
+  voice_provider: "asterisk" | null;
   inbound_match: string | null;
   max_concurrent_calls: number | null;
   default_team_id: string | null;

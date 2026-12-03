@@ -60,7 +60,7 @@ describe("Fireflies webhook", () => {
         conversationId: conv!.id,
         customerId: c!.id,
         phoneNumberId: line!.id,
-        twilioCallSid: "CA-ff-api",
+        providerCallId: "itest-ff-api",
         direction: "in",
         fromE164: "+2347005557002",
         toE164: "+2348000000902",
@@ -70,7 +70,7 @@ describe("Fireflies webhook", () => {
       .insert(inboxRecording)
       .values({
         callId: call!.id,
-        twilioRecordingSid: "RE-ff-1",
+        providerRecordingId: "itest-ff-api:call:1",
         kind: "call",
         status: "stored",
         storageKey: "k1",
@@ -81,7 +81,7 @@ describe("Fireflies webhook", () => {
       .insert(inboxRecording)
       .values({
         callId: call!.id,
-        twilioRecordingSid: "RE-ff-2",
+        providerRecordingId: "itest-ff-api:call:2",
         kind: "call",
         status: "stored",
         storageKey: "k2",

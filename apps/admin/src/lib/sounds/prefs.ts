@@ -3,7 +3,7 @@
  *
  * Two separate choices: the sound for a new message, and the ring for an
  * incoming call. Each is a built-in tone, the person's own uploaded file
- * ("custom"), or — for calls only — the phone system's standard ring.
+ * ("custom"), or — for calls only — the standard phone ring.
  * Nothing stored, or something unreadable, means the defaults: the same
  * sounds everyone heard before choices existed.
  */
@@ -11,7 +11,7 @@ import { DEFAULT_TONE_ID, findTone } from "./tones.js";
 
 export type SoundKind = "message" | "call";
 
-/** The phone system's own ring (Twilio's). The default for calls. */
+/** The standard phone ring (sounds/ring.wav, shipped with the app). The default for calls. */
 export const STANDARD_RING = "standard";
 /** The person's own uploaded file for this kind. */
 export const CUSTOM_TONE = "custom";

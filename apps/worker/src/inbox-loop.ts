@@ -17,7 +17,13 @@ import {
   refreshPendingTemplates,
   syncAllFlows,
 } from "./jobs/inbox-whatsapp.js";
-import { processPendingRecordings, sendMissedCallFollowups } from "./jobs/inbox-voice.js";
+import {
+  createVoiceBridgeHealthCheck,
+  failStalePendingRecordings,
+  processPendingRecordings,
+  sendMissedCallFollowups,
+} from "./jobs/inbox-voice.js";
+import { channels as telegramChannels, sendMessage as sendTelegram } from "./notifiers/telegram.js";
 import { claudeSummariserFromEnv } from "./jobs/inbox-summary.js";
 import { collectFirefliesResults, firefliesClientFromEnv, sendRecordingsToFireflies } from "./jobs/inbox-fireflies.js";
 import { recordingStoreFromEnv } from "./jobs/inbox-recording-store.js";
@@ -80,11 +86,20 @@ export async function runInboxLoop(db: DbClient, logger: Logger, isStopping: () 
   // With Fireflies on, it writes the summaries; Claude would otherwise race it for
   // recordings sitting at "transcribed" while Fireflies finishes its summary.
   const summariser = fireflies ? null : claudeSummariserFromEnv();
+  // Voice server health (suite spec 16, section 10): state lives in this process, so it runs outside the job lock.
+  const checkVoiceBridge = createVoiceBridgeHealthCheck(logger, {
+    notify: async (text) => {
+      const owner = telegramChannels.owner();
+      if (owner) await sendTelegram(owner, text);
+    },
+  });
   const jobs: Job[] = [
     { name: "inbox_push", everyMs: 5_000, last: 0, run: () => sendMessagePushes(db, logger) },
     { name: "inbox_auto_reply", everyMs: 10_000, last: 0, run: () => sendAutoReplies(db, logger) },
     { name: "inbox_media", everyMs: 10_000, last: 0, run: () => downloadPendingMedia(db, logger) },
     { name: "inbox_recordings", everyMs: 15_000, last: 0, run: () => processPendingRecordings(db, logger, { summariser }) },
+    { name: "inbox_recordings_stale", everyMs: 10 * 60_000, last: 0, run: () => failStalePendingRecordings(db, logger) },
+    { name: "voice_bridge_health", everyMs: 5 * 60_000, last: 0, ownLock: true, run: () => checkVoiceBridge() },
     // Fireflies transcripts (off without FIREFLIES_API_KEY): send recent recordings, then collect what its webhook marked ready.
     { name: "fireflies_send", everyMs: 30_000, last: 0, run: () => sendRecordingsToFireflies(db, logger, { client: fireflies, store: recordingStore }) },
     { name: "fireflies_collect", everyMs: 15_000, last: 0, run: () => collectFirefliesResults(db, logger, { client: fireflies }) },

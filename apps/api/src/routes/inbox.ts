@@ -1098,7 +1098,7 @@ export function inboxRoutes(db: DbClient) {
     await deleteInboxObjects([rec.rec.storageKey]);
     await db
       .update(inboxRecording)
-      .set({ status: "deleted", storageKey: null, transcript: null, summaryJson: null, twilioRecordingUrl: null, processedAt: new Date() })
+      .set({ status: "deleted", storageKey: null, transcript: null, summaryJson: null, processedAt: new Date() })
       .where(eq(inboxRecording.id, id));
     await publishInboxEvent(db, signalFor("recording.processed", conv, id));
     await audit(db, c, "inbox.recording_delete", "inbox_recording", id, { call_id: rec.rec.callId, kind: rec.rec.kind });

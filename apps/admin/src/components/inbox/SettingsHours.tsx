@@ -4,7 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { DataState } from "../DataState.js";
 import { Modal } from "../Modal.js";
 import { settingsApi, settingsKeys, type MenuInput } from "../../lib/inbox-settings-api.js";
-import { GreetingUpload } from "./GreetingUpload.js";
+import { GREETING_RECORDING_HINT, GreetingUpload } from "./GreetingUpload.js";
 import {
   WEEKDAYS,
   humanDay,
@@ -439,8 +439,9 @@ function IvrEditor({
           <input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="field">
-          <span className="field__label">Greeting (read out to callers)</span>
+          <span className="field__label">Greeting (note for staff)</span>
           <textarea className="textarea" rows={3} value={greeting} maxLength={1000} onChange={(e) => setGreeting(e.target.value)} />
+          <span className="field__hint">{GREETING_RECORDING_HINT}</span>
         </label>
         <GreetingUpload audioKey={greetingAudio} onChange={setGreetingAudio} what="the greeting" />
         <div className="t-eyebrow">Options</div>
@@ -500,8 +501,9 @@ function IvrEditor({
             {o.action === "play" && (
               <>
                 <label className="field">
-                  <span className="field__label">Message to read out</span>
+                  <span className="field__label">Message (note for staff)</span>
                   <textarea className="textarea" rows={2} maxLength={1000} value={o.play_text ?? ""} onChange={(e) => patch(i, { play_text: e.target.value })} />
+                  <span className="field__hint">{GREETING_RECORDING_HINT}</span>
                 </label>
                 <GreetingUpload audioKey={o.audio_key ?? null} onChange={(k) => patch(i, { audio_key: k })} what="this message" />
               </>
