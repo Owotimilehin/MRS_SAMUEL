@@ -2,8 +2,9 @@
  * The signed-in part of the app. Sets up, once per session:
  *   - push: register this phone (POST /inbox/devices) on sign-in and every launch / return to the app
  *   - tapping a message push opens that conversation (data.conversationId)
- *   - calls: Twilio Voice registration, the incoming-call banner, the in-call screen
- *   - sign-out hooks: DELETE the push token and stop calls before the session ends
+ *   - calls: switched off (answered in the suite on a computer; see src/lib/voice.ts).
+ *     The banner and in-call screen stay wired up but never show.
+ *   - sign-out hooks: DELETE the push token (and reset the call store) before the session ends
  */
 import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
