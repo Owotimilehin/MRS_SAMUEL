@@ -1,0 +1,200 @@
+# The voice server (pbx.<domain>): Asterisk, the voice bridge, coturn, Caddy.
+# Spec: docs/specs/suite/16-voice-asterisk.md, section 3. Read README.md here first.
+#
+# Runs on its own Droplet, never on the shop server. From this folder:
+#   docker compose up -d --build
+#
+# Every service uses the host's network (audio needs a wide UDP port range and
+# Docker's port publishing cannot do that well). Nothing here publishes ports:
+# the host firewall (scripts/apply-firewall.sh) decides what the internet sees,
+# and the two internal ports (Asterisk HTTP/ARI 8088, bridge 8090) bind to
+# 127.0.0.1 only.
+#
+# Secrets and per-server values come from /opt/pbx/.env (mode 600, placed by
+# the owner; names in env.example). They are never in this repo.
+#
+# Fixed IDs shared across containers (file permissions on the shared folders):
+#   uid/gid 2000 = asterisk   (owns the Asterisk spool; group of every shared folder)
+#   uid     2001 = bridge     (member of group 2000)
+#   coturn runs as the image's own user, with group 2000 added (to read the certificates)
+
+name: pbx
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  # One-shot: makes the shared folders exist with the right owners before
+  # anything else starts. Safe to run on every boot.
+  volume-init:
+    image: alpine:3.20
+    <<: *hardening
+    network_mode: none
+    logging: *logging
+    restart: "no"
+    volumes:
+      - asterisk-spool:/v/spool
+      - sound-cache:/v/cache
+      - bridge-spool:/v/bridge
+    command:
+      - /bin/sh
+      - -euc
+      - |
+        mkdir -p /v/spool/ms-fallback /v/spool/recording /v/bridge/pending /v/bridge/queue
+        chown 2000:2000 /v/spool /v/spool/ms-fallback /v/spool/recording
+        chmod 2775 /v/spool /v/spool/ms-fallback /v/spool/recording
+        chown 2001:2000 /v/cache /v/bridge /v/bridge/pending /v/bridge/queue
+        chmod 2755 /v/cache
+        chmod 2770 /v/bridge /v/bridge/pending /v/bridge/queue
+        echo "volumes ready"
+
+  asterisk:
+    build:
+      context: .
+      dockerfile: asterisk/Dockerfile
+    image: pbx-asterisk:local
+    <<: *hardening
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: /opt/pbx/.env
+        required: true
+      # LOCAL_EGRESS_IP, written at boot by pbx-reserved-ip-egress (cloud-init).
+      - path: /opt/pbx/host.env
+        required: false
+    cap_drop: [ALL]
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    volumes:
+      # The spool: ARI call recordings (recording/) and the fallback
+      # voicemails Asterisk takes when the bridge is down (ms-fallback/).
+      - asterisk-spool:/var/spool/asterisk
+      # Built-in prompts from this repo (Playback(ms/ms-trouble), sound:ms/<file>).
+      - ./sounds:/var/lib/asterisk/sounds/ms:ro
+      # Greetings the bridge downloaded and converted (sound:ms-cache/<name>).
+      - sound-cache:/var/lib/asterisk/sounds/ms-cache:ro
+      # Certificate and key copied out of Caddy's store by scripts/sync-certs.sh.
+      - /opt/pbx/certs:/etc/asterisk/certs:ro
+      # Logs on the host, so fail2ban can read security.log.
+      - /opt/pbx/logs/asterisk:/var/log/asterisk
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'pjsip show transport transport-tls' | grep -q transport-tls"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # First boot waits for Caddy's first certificate before Asterisk starts.
+      start_period: 10m
+    logging: *logging
+
+  bridge:
+    build:
+      context: ../..
+      dockerfile: apps/voice-bridge/Dockerfile
+    image: pbx-voice-bridge:local
+    <<: *hardening
+    network_mode: host
+    restart: unless-stopped
+    user: "2001:2001"
+    group_add: ["2000"]
+    env_file: /opt/pbx/.env
+    environment:
+      # Fixed values for this server (not secrets). The bridge's own
+      # defaults should match these; they are spelled out here so the
+      # layout is visible in one place.
+      ARI_URL: http://127.0.0.1:8088/ari
+      ARI_APP: msvoice
+      BRIDGE_HTTP_HOST: 127.0.0.1
+      BRIDGE_HTTP_PORT: "8090"
+      VOICE_SOUNDS_DIR: /var/lib/asterisk/sounds/ms
+      VOICE_SOUND_CACHE_DIR: /var/lib/asterisk/sounds/ms-cache
+      ASTERISK_SOUNDS_ROOT: /var/lib/asterisk/sounds
+      ASTERISK_RECORDING_DIR: /var/spool/asterisk/recording
+      ASTERISK_FALLBACK_DIR: /var/spool/asterisk/ms-fallback
+      BRIDGE_SPOOL_DIR: /var/spool/ms-bridge
+      NODE_ENV: production
+    cap_drop: [ALL]
+    stop_grace_period: 11m   # the bridge lets live calls finish (up to 10 minutes)
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    volumes:
+      - asterisk-spool:/var/spool/asterisk
+      - ./sounds:/var/lib/asterisk/sounds/ms:ro
+      - sound-cache:/var/lib/asterisk/sounds/ms-cache
+      - bridge-spool:/var/spool/ms-bridge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8090/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+  coturn:
+    image: coturn/coturn:4.6.3
+    <<: *hardening
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    group_add: ["2000"]
+    env_file:
+      - path: /opt/pbx/.env
+        required: true
+      - path: /opt/pbx/host.env
+        required: false
+    cap_drop: [ALL]
+    entrypoint: ["/bin/sh", "/pbx/coturn-entrypoint.sh"]
+    volumes:
+      - ./coturn/turnserver.conf.tmpl:/pbx/turnserver.conf.tmpl:ro
+      - ./coturn/coturn-entrypoint.sh:/pbx/coturn-entrypoint.sh:ro
+      - ./scripts/render-template.sh:/pbx/render-template.sh:ro
+      - /opt/pbx/certs:/etc/coturn/certs:ro
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+    healthcheck:
+      # A STUN binding request to coturn itself (the tool ships in the image).
+      test: ["CMD", "turnutils_stunclient", "-p", "3478", "127.0.0.1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10m
+    logging: *logging
+
+  caddy:
+    image: caddy:2.10-alpine
+    <<: *hardening
+    network_mode: host
+    restart: unless-stopped
+    env_file: /opt/pbx/.env
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and ACME account. A host folder (not a named volume) so
+      # scripts/sync-certs.sh can copy the certificate out for Asterisk and coturn.
+      - /opt/pbx/caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 443 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+volumes:
+  asterisk-spool:
+  sound-cache:
+  bridge-spool:
+  caddy-config:

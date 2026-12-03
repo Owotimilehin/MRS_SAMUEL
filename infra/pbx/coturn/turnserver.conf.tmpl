@@ -1,0 +1,82 @@
+# coturn: TURN relay for staff browsers on networks that block direct audio.
+# Spec 16, sections 3.1 and 5.4.
+# TEMPLATE: rendered at start by coturn-entrypoint.sh. Only TURN_DOMAIN,
+# TURN_SHARED_SECRET and the address lines are filled in. The rendered
+# file holds a secret and lives only in the container's /tmp (tmpfs).
+#
+# Logins: coturn's shared-secret scheme ("TURN REST API"). The suite API mints
+# username "<unix expiry>:<user id>" and credential
+# base64(HMAC-SHA1(username, TURN_SHARED_SECRET)). Nothing is stored here.
+
+# ── Listening ────────────────────────────────────────────────────────────────
+listening-port=3478
+tls-listening-port=5349
+# Public address mapping (Reserved IP / local anchor address) and the
+# address relayed audio leaves from:
+${TURN_ADDRESS_LINES}
+
+# Relay ports. MUST NOT overlap Asterisk's RTP range (10000-20000).
+# Opened in the firewall by scripts/apply-firewall.sh.
+min-port=40000
+max-port=44999
+
+# ── Authentication ───────────────────────────────────────────────────────────
+use-auth-secret
+static-auth-secret=${TURN_SHARED_SECRET}
+realm=${TURN_DOMAIN}
+server-name=${TURN_DOMAIN}
+fingerprint
+stale-nonce=600
+
+# ── TLS (turns: on 5349) ─────────────────────────────────────────────────────
+# Caddy's Let's Encrypt certificate for TURN_DOMAIN, copied by sync-certs.sh.
+cert=/etc/coturn/certs/turn.crt
+pkey=/etc/coturn/certs/turn.key
+no-tlsv1
+no-tlsv1_1
+# DTLS on 5349/udp is not used by browsers' TURN clients.
+no-dtls
+
+# ── What may be relayed ──────────────────────────────────────────────────────
+# Audio only, to public addresses only. These lines stop anyone with a valid
+# login from using the relay to reach this server's own services or a
+# private network.
+no-tcp-relay
+no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.0.0.0-192.0.0.255
+denied-peer-ip=192.0.2.0-192.0.2.255
+denied-peer-ip=192.88.99.0-192.88.99.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=198.51.100.0-198.51.100.255
+denied-peer-ip=203.0.113.0-203.0.113.255
+denied-peer-ip=224.0.0.0-239.255.255.255
+denied-peer-ip=240.0.0.0-255.255.255.255
+denied-peer-ip=::1
+denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff
+denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+
+# ── Quotas ───────────────────────────────────────────────────────────────────
+# A handful of staff, a few calls each. One G.711 call is about 11 kB/s.
+total-quota=100
+user-quota=12
+max-bps=64000
+max-allocate-lifetime=3600
+
+# ── Housekeeping ─────────────────────────────────────────────────────────────
+no-cli
+no-software-attribute
+no-rfc5780
+no-stun-backward-compatibility
+response-origin-only-with-rfc5780
+log-file=stdout
+simple-log
+pidfile=/tmp/turnserver.pid

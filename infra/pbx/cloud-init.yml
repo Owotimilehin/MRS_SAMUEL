@@ -1,0 +1,258 @@
+#cloud-config
+# First-boot setup for the voice server Droplet (Ubuntu 24.04 LTS, LON1).
+# Paste this as "User data" when creating the Droplet. README.md has the order.
+#
+# Contains NO secrets. Before pasting, replace the one placeholder:
+#   REPLACE_WITH_DEPLOY_SSH_PUBLIC_KEY  -> the deploy user's public key (ssh-ed25519 ...)
+#
+# What it does: deploy user (keys only), Docker Engine + compose plugin from
+# Docker's own apt repository, ufw baseline, fail2ban for SSH and Asterisk's
+# security log, unattended security upgrades, time sync, /opt/pbx folders,
+# the Reserved-IP egress service, the certificate sync timer, log rotation.
+# It does NOT clone the repo or start anything: that is README steps 5 to 8.
+
+users:
+  - name: deploy
+    gecos: Voice server admin
+    groups: [sudo, docker]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - REPLACE_WITH_DEPLOY_SSH_PUBLIC_KEY
+
+disable_root: true
+ssh_pwauth: false
+timezone: Etc/UTC
+
+groups:
+  - docker
+
+apt:
+  sources:
+    docker.list:
+      source: "deb [arch=amd64 signed-by=$KEY_FILE] https://download.docker.com/linux/ubuntu $RELEASE stable"
+      # Docker's release signing key.
+      keyid: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+      keyserver: keyserver.ubuntu.com
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+  - ufw
+  - fail2ban
+  - unattended-upgrades
+  - apt-listchanges
+  - git
+  - curl
+  - jq
+  - openssl
+  - python3
+  - logrotate
+
+write_files:
+  # ── SSH: keys only, no root ────────────────────────────────────────────────
+  - path: /etc/ssh/sshd_config.d/60-pbx.conf
+    permissions: "0644"
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AllowUsers deploy
+      MaxAuthTries 3
+      X11Forwarding no
+
+  # ── Unattended upgrades: security only, reboot in the quietest hour ────────
+  - path: /etc/apt/apt.conf.d/52pbx-unattended-upgrades
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Allowed-Origins {
+        "${distro_id}:${distro_codename}-security";
+        "${distro_id}ESMApps:${distro_codename}-apps-security";
+        "${distro_id}ESM:${distro_codename}-infra-security";
+      };
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      // A reboot drops live calls: only when one is needed, at 02:30 UTC
+      // (03:30 in Lagos). The containers come back on their own.
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "02:30";
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+  # ── fail2ban ───────────────────────────────────────────────────────────────
+  # Asterisk writes security events to /opt/pbx/logs/asterisk/security.log,
+  # e.g.:
+  # [2026-12-03 10:00:00] SECURITY[123] res_security_log.c: SecurityEvent="InvalidAccountID",EventTV="...",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="100",SessionID="...",LocalAddress="IPV4/TLS/10.0.0.5/5061",RemoteAddress="IPV4/TLS/192.0.2.50/40123"
+  - path: /etc/fail2ban/filter.d/asterisk-security.conf
+    permissions: "0644"
+    content: |
+      [Definition]
+      # Failures only. (ChallengeSent is normal for every real login.)
+      _events = InvalidAccountID|ChallengeResponseFailed|InvalidPassword|FailedACL|RequestNotAllowed|AuthMethodNotAllowed|RequestBadFormat|UnexpectedAddress
+      failregex = SECURITY\[[0-9]+\] res_security_log\.c: SecurityEvent="(?:%(_events)s)".*RemoteAddress="IPV[46]/[A-Z]+/<HOST>/[0-9]+"
+      ignoreregex =
+      datepattern = ^\[%%Y-%%m-%%d %%H:%%M:%%S\]
+  - path: /etc/fail2ban/jail.d/pbx.local
+    permissions: "0644"
+    content: |
+      [DEFAULT]
+      # 127.0.0.1: browsers reach Asterisk through Caddy, so their requests
+      # all look local. Never ban that (it would cut off every staff phone).
+      ignoreip = 127.0.0.1/8 ::1
+      banaction = ufw
+      bantime = 1h
+      bantime.increment = true
+      bantime.maxtime = 1w
+      findtime = 10m
+
+      [sshd]
+      enabled = true
+      maxretry = 5
+
+      [asterisk-security]
+      enabled = true
+      filter = asterisk-security
+      logpath = /opt/pbx/logs/asterisk/security.log
+      backend = auto
+      port = 5061,443
+      protocol = tcp
+      maxretry = 6
+
+  # ── Reserved IP egress ─────────────────────────────────────────────────────
+  # PressOne accepts our calls only from the Reserved IP (strict source
+  # validation). By default a Droplet's outgoing traffic leaves from its own
+  # address, so once a Reserved IP is assigned, send the default route
+  # through the Reserved IP's anchor gateway (DigitalOcean's documented
+  # method). Also writes LOCAL_EGRESS_IP for Asterisk's and coturn's NAT
+  # settings. Does nothing while no Reserved IP is assigned.
+  - path: /usr/local/sbin/pbx-reserved-ip-egress
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      md=http://169.254.169.254/metadata/v1
+      active=$(curl -fsS --max-time 5 "$md/reserved_ip/ipv4/active" 2>/dev/null || echo false)
+      if [ "$active" != "true" ]; then
+        echo "pbx-reserved-ip-egress: no Reserved IP assigned; leaving routes alone"
+        exit 0
+      fi
+      gw=$(curl -fsS --max-time 5 "$md/interfaces/public/0/anchor_ipv4/gateway")
+      anchor=$(curl -fsS --max-time 5 "$md/interfaces/public/0/anchor_ipv4/address")
+      dev=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+      [ -n "$gw" ] && [ -n "$anchor" ] && [ -n "$dev" ] || { echo "pbx-reserved-ip-egress: metadata incomplete" >&2; exit 1; }
+      ip route replace default via "$gw" dev "$dev" src "$anchor"
+      umask 022
+      printf 'LOCAL_EGRESS_IP=%s\n' "$anchor" > /opt/pbx/host.env.new
+      mv /opt/pbx/host.env.new /opt/pbx/host.env
+      echo "pbx-reserved-ip-egress: default route via $gw (src $anchor)"
+  - path: /etc/systemd/system/pbx-reserved-ip-egress.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Send outgoing traffic through the Reserved IP (voice server)
+      Wants=network-online.target
+      After=network-online.target
+      Before=docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/pbx-reserved-ip-egress
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # ── Certificate sync (Caddy -> Asterisk and coturn) ────────────────────────
+  - path: /etc/systemd/system/pbx-certs.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Copy Caddy's certificates to Asterisk and coturn
+      ConditionPathExists=/opt/pbx/repo/infra/pbx/scripts/sync-certs.sh
+      After=docker.service
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh /opt/pbx/repo/infra/pbx/scripts/sync-certs.sh
+  - path: /etc/systemd/system/pbx-certs.timer
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Check for new or renewed certificates every 30 minutes
+
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=30min
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+
+  # ── Log rotation for Asterisk's files on the host ──────────────────────────
+  - path: /etc/logrotate.d/pbx-asterisk
+    permissions: "0644"
+    content: |
+      /opt/pbx/logs/asterisk/*.log {
+        daily
+        rotate 14
+        compress
+        delaycompress
+        missingok
+        notifempty
+        copytruncate
+        su pbxast pbxast
+      }
+
+  # ── Docker daemon: log limits as a default for anything not in compose ─────
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "5" },
+        "live-restore": true
+      }
+
+runcmd:
+  # A host account matching the Asterisk container's user (uid/gid 2000), so
+  # file owners read sensibly and logrotate can act as that user. No login.
+  - getent group 2000 >/dev/null || groupadd --system --gid 2000 pbxast
+  - id -u 2000 >/dev/null 2>&1 || useradd --system --uid 2000 --gid 2000 --no-create-home --shell /usr/sbin/nologin pbxast
+  # Folders. /opt/pbx/.env is placed by the owner later (README step 6).
+  - install -d -o deploy -g deploy -m 0750 /opt/pbx
+  - install -d -o root -g root -m 0700 /opt/pbx/caddy-data
+  - install -d -o root -g 2000 -m 0750 /opt/pbx/certs
+  - install -d -o deploy -g deploy -m 0755 /opt/pbx/logs
+  - install -d -o 2000 -g 2000 -m 0750 /opt/pbx/logs/asterisk
+  # fail2ban refuses to start a jail whose log file does not exist yet.
+  - install -o 2000 -g 2000 -m 0640 /dev/null /opt/pbx/logs/asterisk/security.log
+  # Time sync (the signed requests between servers allow 5 minutes of drift).
+  - timedatectl set-ntp true
+  - systemctl enable --now systemd-timesyncd
+  # Firewall baseline: SSH (rate-limited) and web only. scripts/apply-firewall.sh
+  # adds the SIP, audio and TURN rules and narrows SSH (README step 8).
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw limit 22/tcp
+  - ufw allow proto tcp to any port 80 comment 'pbx-http'
+  - ufw allow proto tcp to any port 443 comment 'pbx-https'
+  - ufw --force enable
+  - systemctl daemon-reload
+  - systemctl enable --now docker
+  - systemctl restart ssh
+  - systemctl enable --now fail2ban
+  - systemctl restart fail2ban
+  - systemctl enable --now pbx-reserved-ip-egress.service
+  - systemctl enable --now pbx-certs.timer
+  - systemctl enable --now unattended-upgrades
+
+final_message: "Voice server base setup finished after $UPTIME seconds. Next: README step 5."
