@@ -631,6 +631,13 @@
       "when": 1788300000000,
       "tag": "0092_discount_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1788400000000,
+      "tag": "0093_preorder_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
-import { pgTable, uuid, text, integer, boolean, timestamp, pgEnum, index } from "drizzle-orm/pg-core";
+import { sql, type SQL } from "drizzle-orm";
+import { pgTable, uuid, text, integer, boolean, timestamp, date, pgEnum, index } from "drizzle-orm/pg-core";
 import { branch } from "./branch.js";
 import { customer } from "./customer.js";
 import { product } from "./product.js";
@@ -112,6 +113,25 @@ export const saleOrder = pgTable("sale_order", {
   discountRuleId: uuid("discount_rule_id").references(() => discountRule.id),
   // The rule's name as the customer saw it when ordering.
   discountLabel: text("discount_label"),
+  // ---- Pre-order requests (migration 0093, track D) ----
+  // A customer's request for juice we may not have (sold out, out of season).
+  // The row is the order from the first moment, so its order number never
+  // changes. While `requested` it is status 'draft' with no reservation and no
+  // payment session; every list, report, queue and job ignores request rows that
+  // are not `accepted` (see liveSaleOrder / LIVE_SALE_ORDER_SQL below).
+  isPreorderRequest: boolean("is_preorder_request").notNull().default(false),
+  /** requested | accepted | declined (text + CHECK). Null when not a request. */
+  preorderRequestStatus: text("preorder_request_status").$type<PreorderRequestStatus>(),
+  /** The day the customer asked for, Lagos calendar date (YYYY-MM-DD). */
+  preorderWantedDate: date("preorder_wanted_date"),
+  preorderDecidedAt: timestamp("preorder_decided_at", { withTimezone: true }),
+  preorderDecidedByUserId: uuid("preorder_decided_by_user_id").references(() => adminUser.id),
+  preorderDeclineReason: text("preorder_decline_reason"),
+  preorderAcceptNote: text("preorder_accept_note"),
+  /** whatsapp | manual (text + CHECK): how staff chose to tell the customer. */
+  preorderNotifyMethod: text("preorder_notify_method").$type<PreorderNotifyMethod>(),
+  /** An accepted request must be paid by this time; the unpaid expiry uses it instead of the 60-minute window. */
+  preorderPayBy: timestamp("preorder_pay_by", { withTimezone: true }),
 }, (t) => ({
   // Reports/dashboards filter status IN (...) over a created_at_local range; the
   // status column leads so the range scan on created_at_local stays sargable.
@@ -127,6 +147,28 @@ export const saleOrder = pgTable("sale_order", {
   // Customer order history / FK lookups.
   idxCustomer: index("idx_sale_order_customer").on(t.customerId),
 }));
+
+export const PREORDER_REQUEST_STATUSES = ["requested", "accepted", "declined"] as const;
+export type PreorderRequestStatus = (typeof PREORDER_REQUEST_STATUSES)[number];
+export const PREORDER_NOTIFY_METHODS = ["whatsapp", "manual"] as const;
+export type PreorderNotifyMethod = (typeof PREORDER_NOTIFY_METHODS)[number];
+
+/**
+ * The one rule for "is this row a real order yet" (track D): every row except a
+ * pre-order request that staff have not accepted. A `requested` request
+ * (status 'draft') and a `declined` one (status 'cancelled', never paid) are
+ * not sales and must not show in any list, count, report, queue or job.
+ * Use in a drizzle where(); for raw SQL with a table alias use liveSaleOrderSql.
+ */
+export function liveSaleOrder(): SQL {
+  return sql`(NOT ${saleOrder.isPreorderRequest} OR ${saleOrder.preorderRequestStatus} = 'accepted')`;
+}
+
+/** liveSaleOrder for hand-written SQL: `alias` is how the query names sale_order (e.g. "so"). */
+export function liveSaleOrderSql(alias = "sale_order"): SQL {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error(`bad sale_order alias: ${alias}`);
+  return sql.raw(`(NOT ${alias}.is_preorder_request OR ${alias}.preorder_request_status = 'accepted')`);
+}
 
 export const saleOrderItem = pgTable("sale_order_item", {
   id: uuid("id").primaryKey().defaultRandom(),
