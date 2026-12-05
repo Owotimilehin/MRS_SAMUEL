@@ -246,9 +246,11 @@ export async function handleCheckoutPost(request: Request): Promise<Response | n
     const code =
       err?.code === "order_closed"
         ? "closed"
-        : err && (err.code === "conflict" || err.status === 422)
-          ? "stock"
-          : "order";
+        : err?.code === "out_of_season"
+          ? "season"
+          : err && (err.code === "out_of_stock" || err.code === "conflict" || err.status === 422)
+            ? "stock"
+            : "order";
     void logNoJsAttempt(idempotencyKey, "order_failed", values, { errorMessage: err?.code ?? "unknown" });
     return backToCheckout(code);
   }

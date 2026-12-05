@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { BranchShell } from "../../components/BranchShell.js";
 import { api, humanizeError } from "../../lib/api.js";
+import { factoryNote } from "../../lib/factory-note.js";
 import { ngn, formatDateTime } from "../../lib/format.js";
 import { InlineLoader } from "../../components/Spinner.js";
 import { toast } from "../../lib/toast.js";
@@ -158,6 +159,11 @@ function OrdersTable({ rows }: { rows: ActiveOrder[] }): JSX.Element {
                 >
                   {o.order_number}
                 </Link>
+                {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, producedAt: o.produced_at, status: o.status }) && (
+                  <div style={{ fontSize: 12, color: "var(--warning, #b45309)", fontWeight: 600, marginTop: 2 }}>
+                    {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, producedAt: o.produced_at, status: o.status })}
+                  </div>
+                )}
               </td>
               <td>
                 {o.customer_name || o.customer_phone ? (

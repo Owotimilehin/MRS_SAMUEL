@@ -5,9 +5,9 @@
  *
  * This is the transaction body that used to sit inline in POST
  * /v1/public/orders, moved here unchanged: it resolves the customer, prices
- * every line from product_price, checks stock per size with
- * availableVariantAtBranch, works out the delivery schedule, inserts the
- * order, its lines and stock reservations, and queues the owner's
+ * every line from product_price, checks stock per size by the website's stock
+ * rule (shop + factory, see below), works out the delivery schedule, inserts
+ * the order, its lines and stock reservations, and queues the owner's
  * "sale.online_placed" alert. Everything before the transaction (idempotent
  * replay, bot check, date checks, delivery-quote verification, reading the
  * cart) and after it (emptying the cart, OPay) stays with the caller.
@@ -16,7 +16,7 @@
  * "card", payment status "pending": the unpaid-order expiry, the payment sweep,
  * the reminder and the online-orders queue all key on channel = 'online'.
  */
-import { eq, and, desc, asc, isNull } from "drizzle-orm";
+import { eq, and, desc, asc, isNull, sql } from "drizzle-orm";
 import {
   saleOrder,
   saleOrderItem,
@@ -27,7 +27,7 @@ import {
   stockReservation,
   type DbClient,
 } from "@ms/db";
-import { availableVariantAtBranch, nextOrderNumber } from "@ms/domain";
+import { isOutOfSeason, nextOrderNumber, onlineAvailableVariant } from "@ms/domain";
 import { normalizeNigerianPhone, orderSchedule, scheduledIso, type DeliveryWindow } from "@ms/shared";
 import { BusinessError } from "./errors.js";
 import { resolveCustomer } from "./customers.js";
@@ -47,6 +47,24 @@ export function lagosDateStr(ms: number): string {
 }
 
 type Tx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
+
+/**
+ * pg_advisory_xact_lock key for the online stock check. Every online order
+ * takes it while it checks stock, so two orders can never both claim the same
+ * factory bottles (or the same shop bottles a factory-backed order counted
+ * on). Held to the end of the order's transaction. Fixed, arbitrary number;
+ * nothing else in the app uses it.
+ */
+export const ONLINE_STOCK_LOCK_KEY = 7_202_612_001;
+
+/** One line the shop and factories cannot cover (409 out_of_stock details). */
+export interface OutOfStockLine {
+  variant_id: string;
+  name: string;
+  size_ml: number;
+  wanted: number;
+  available: number;
+}
 
 export interface PlaceOnlineOrderInput {
   branchId: string;
@@ -108,11 +126,6 @@ export async function placeOnlineOrder(
   }
 
   let subtotal = 0;
-  // A line is a preorder line when the branch is currently out of stock for
-  // that specific variant (per-size). Any preorder line makes the whole order
-  // a preorder: it skips reservations now and defers the stock deduction to
-  // fulfilment (see preorders.ts), but still requires payment.
-  let orderIsPreorder = false;
   const lines: {
     productId: string;
     variantId: string;
@@ -120,7 +133,8 @@ export async function placeOnlineOrder(
     quantity: number;
     unit: number;
     sizeMl: number;
-    inStock: boolean;
+    name: string;
+    outOfSeason: boolean;
   }[] = [];
 
   for (const it of input.items) {
@@ -176,16 +190,10 @@ export async function placeOnlineOrder(
     if (!p) {
       throw new BusinessError("not_found", `no price for variant ${variantId}`, 404);
     }
-    // Per-variant (per-size) stock check: a line is a preorder when its
-    // specific size is out of stock at the branch.
-    const available = await availableVariantAtBranch(tx, {
-      branchId: input.branchId,
-      variantId,
-    });
-    const inStock = it.quantity <= available;
-    if (!inStock) {
-      orderIsPreorder = true;
-    }
+    const [prod] = await tx
+      .select({ name: product.name, isSeasonal: product.isSeasonal, inSeason: product.inSeason })
+      .from(product)
+      .where(eq(product.id, productId));
     lines.push({
       productId,
       variantId,
@@ -193,15 +201,67 @@ export async function placeOnlineOrder(
       quantity: it.quantity,
       unit: p.priceNgn,
       sizeMl,
-      inStock,
+      name: prod?.name ?? "Juice",
+      outOfSeason: prod ? isOutOfSeason(prod) : false,
     });
     subtotal += p.priceNgn * it.quantity;
   }
 
-  // Compute server-authoritative delivery schedule from line kinds.
-  // `schedResult.date` is the earliest FEASIBLE (floor) date — a preorder
-  // cannot be delivered sooner than this.
-  const lineKinds = lines.map((l) => ({ sizeMl: l.sizeMl, inStock: l.inStock }));
+  // Seasonal Blends: an out-of-season juice cannot be ordered at all.
+  const outOfSeason = lines.filter((l) => l.outOfSeason);
+  if (outOfSeason.length > 0) {
+    throw new BusinessError(
+      "out_of_season",
+      `Out of season: ${[...new Set(outOfSeason.map((l) => l.name))].join(", ")}. Back when the fruit is.`,
+      409,
+      { lines: outOfSeason.map((l) => ({ variant_id: l.variantId, name: l.name, size_ml: l.sizeMl })) },
+    );
+  }
+
+  // The website's stock rule (December 2026 spec, track B). Per size, summed
+  // over the order's lines:
+  //   - every size fits in the online shop's own stock -> reserve it there as
+  //     always (is_preorder = false);
+  //   - otherwise every size must fit in shop + factory - committed. The order
+  //     is saved with is_preorder = true and no reservation: staff bring
+  //     bottles from the factory and the stock is deducted at fulfilment;
+  //   - a size that fits in neither refuses the whole order (409 out_of_stock).
+  // Nothing becomes an automatic paid pre-order any more. In both accepted
+  // paths a size must also fit in shop + factory - committed, so shop bottles
+  // that a factory-backed order is counting on are never sold twice.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${ONLINE_STOCK_LOCK_KEY})`);
+  const wantByVariant = new Map<string, { wanted: number; name: string; sizeMl: number }>();
+  for (const l of lines) {
+    const w = wantByVariant.get(l.variantId);
+    if (w) w.wanted += l.quantity;
+    else wantByVariant.set(l.variantId, { wanted: l.quantity, name: l.name, sizeMl: l.sizeMl });
+  }
+  let shopCoversAll = true;
+  const short: OutOfStockLine[] = [];
+  for (const [variantId, w] of wantByVariant) {
+    const a = await onlineAvailableVariant(tx, { branchId: input.branchId, variantId });
+    if (w.wanted > a.shop) shopCoversAll = false;
+    if (w.wanted > a.available) {
+      short.push({ variant_id: variantId, name: w.name, size_ml: w.sizeMl, wanted: w.wanted, available: a.available });
+    }
+  }
+  if (short.length > 0) {
+    throw new BusinessError(
+      "out_of_stock",
+      // Plain words: the storefront and the chat-order screen show this as is.
+      `Not enough left: ${short
+        .map((l) => `${l.name} ${l.size_ml}ml (${l.available === 0 ? "sold out" : `only ${l.available} left`})`)
+        .join(", ")}.`,
+      409,
+      { lines: short },
+    );
+  }
+  const orderIsPreorder = !shopCoversAll;
+
+  // Compute server-authoritative delivery schedule from line kinds. Every
+  // accepted line is sold as normal ("in stock"), including factory-backed
+  // ones: the bottles exist, staff bring them over.
+  const lineKinds = lines.map((l) => ({ sizeMl: l.sizeMl, inStock: true }));
   const scheduleNow = new Date();
   const schedResult = orderSchedule(scheduleNow, lineKinds);
 
@@ -291,7 +351,7 @@ export async function placeOnlineOrder(
       unitPriceNgn: l.unit,
       lineTotalNgn: l.unit * l.quantity,
     });
-    // Preorders deduct stock at fulfilment, not now — so nothing to reserve.
+    // Factory-backed orders deduct stock at fulfilment, not now: nothing to reserve.
     if (!orderIsPreorder) {
       await tx.insert(stockReservation).values({
         saleOrderId: o.id,

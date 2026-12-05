@@ -11,6 +11,7 @@ import {
   catalogueLink,
   customer,
   discountRule,
+  factory,
   inboxConversation,
   inboxMessage,
   inboxPhoneNumber,
@@ -850,8 +851,23 @@ describe("selling in WhatsApp chat", () => {
     expect(await labels()).toEqual(["vip", "order"]);
   });
 
-  it("an out-of-stock size makes the order a preorder, exactly as on the storefront", async () => {
+  // December 2026 stock rule, exactly as on the storefront: a size the shop
+  // and the factory cannot cover is refused; one the factory covers is placed
+  // as a factory-backed order (is_preorder, no stock held at the shop).
+  it("a sold-out size is refused (409 out_of_stock); with factory stock it becomes a factory-backed order", async () => {
     const { cart, conv } = await sendCart([{ variantId: pine650, quantity: 1, price: 2800 }]);
+    const refused = await call(agent, "POST", `/inbox/chat-orders/${cart.id}/place`, placeBody([{ variant_id: pine650, quantity: 1 }], { delivery_fee_ngn: 0 }));
+    expect(refused.status).toBe(409);
+    const err = ((await refused.json()) as { error: { code: string; details: { lines: Array<{ variant_id: string; wanted: number; available: number }> } } }).error;
+    expect(err.code).toBe("out_of_stock");
+    expect(err.details.lines).toEqual([expect.objectContaining({ variant_id: pine650, wanted: 1, available: 0 })]);
+    expect(await ordersOf(conv.customerId)).toHaveLength(0);
+    expect((await cartRow(cart.id)).state).toBe("new");
+
+    const [fac] = await db.insert(factory).values({ name: "Chat Test Factory" }).returning();
+    const [pv] = await db.select().from(productVariant).where(eq(productVariant.id, pine650));
+    await db.insert(stockLedger).values({ locationType: "factory", locationId: fac!.id, productId: pv!.productId, variantId: pine650, delta: 2, sourceType: "opening_balance", sourceId: uuid() });
+
     const res = await call(agent, "POST", `/inbox/chat-orders/${cart.id}/place`, placeBody([{ variant_id: pine650, quantity: 1 }], { delivery_fee_ngn: 0 }));
     expect(((await res.json()) as Placed).data).toMatchObject({ is_preorder: true, total_ngn: 2800 });
     const [order] = await ordersOf(conv.customerId);

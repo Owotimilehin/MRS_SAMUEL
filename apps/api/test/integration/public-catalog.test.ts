@@ -27,10 +27,14 @@ describe("public catalog stock", () => {
     await container?.stop();
   });
 
+  // Since the December 2026 stock rule a flavour's `available` is the sum of
+  // its sizes' website counts (shop + factory - committed, per size). Stock
+  // logged without a size was never orderable online and is not counted.
   it("returns per-flavour available against the online-default branch", async () => {
-    const { productId, branchId } = await seedCatalog(db);
+    const { productId, variantId, branchId } = await seedCatalog(db);
     await setOnlineDefaultBranch(db, branchId);
-    await addBranchStock(db, { branchId, productId, qty: 12 });
+    await addBranchStock(db, { branchId, productId, variantId, qty: 12 });
+    await addBranchStock(db, { branchId, productId, qty: 5 }); // no size: not counted
 
     const res = await fetch(`${baseUrl}/v1/public/catalog/products`);
     expect(res.status).toBe(200);

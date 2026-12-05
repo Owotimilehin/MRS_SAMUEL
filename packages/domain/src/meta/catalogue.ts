@@ -28,7 +28,7 @@ import {
   type MetaItemData,
 } from "@ms/db";
 import { PAY_BUTTON_TEXT } from "@ms/shared";
-import { availableVariantAtBranch } from "../availability.js";
+import { onlineAvailableVariant } from "../availability.js";
 import { graph, MetaApiError, type MetaConfig } from "../inbox/meta.js";
 
 export type { MetaItemData, ChatCartLine } from "@ms/db";
@@ -198,10 +198,11 @@ export async function computeDesiredItems(db: DbExecutor, opts: { storefrontBase
       item.blockedReason = "no_picture";
       continue;
     }
-    // Rule R6: stock by the shop's own rule, at the online branch, right now. No numbers are sent.
+    // Rule R6: stock by the website's own rule (online shop + factories, out of
+    // season = none), right now. No numbers are sent.
     let inStock = false;
     if (online && !r.preorder_only) {
-      inStock = (await availableVariantAtBranch(db, { branchId: online.id, variantId: r.variant_id })) > 0;
+      inStock = (await onlineAvailableVariant(db, { branchId: online.id, variantId: r.variant_id })).available > 0;
     }
     item.data = {
       id: retailerId,

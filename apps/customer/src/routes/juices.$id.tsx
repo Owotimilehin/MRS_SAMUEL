@@ -10,20 +10,20 @@ import { useCart, formatNaira, quickAddSize } from "@/lib/cart";
 import { seo, productLd, breadcrumbLd } from "@/lib/seo";
 import { deliveryPromise } from "@/lib/availability-label";
 import { sortByStock650 } from "@/lib/stock-summary";
+import { isOutOfSeason, preorderRequestHref, sizeAvailable } from "@/lib/stock-rule";
 import { productCopy } from "@/lib/product-copy";
 import { productOffer } from "@/lib/product-offer";
 import { AboutJuice } from "@/components/AboutJuice";
 import { IMG_SIZE, webpSrc } from "@/lib/media";
 
-function StockLabel({ size, available }: { size: Size; available: number | undefined }) {
-  const n = available ?? 0;
+function StockLabel({ size, available }: { size: Size; available: number }) {
   return (
     <span
       className={`block text-[11px] font-bold mt-0.5 ${
-        n > 0 ? "text-[color:var(--brand)]/70" : "text-[color:var(--brand-orange)]"
+        available > 0 ? "text-[color:var(--brand)]/70" : "text-[color:var(--brand-orange)]"
       }`}
     >
-      {n} in stock · {deliveryPromise(size, n)}
+      {available > 0 ? `${available} in stock · ${deliveryPromise(size)}` : "Sold out"}
     </span>
   );
 }
@@ -87,11 +87,17 @@ function NotFound() {
 
 function Page() {
   const { product: p, related } = Route.useLoaderData();
-  const { add, setOpen } = useCart();
+  const { add, setOpen, items } = useCart();
   const navigate = useNavigate();
   // Default to the largest size with stock; fall back to any available variant.
   const [size, setSize] = useState<Size>(quickAddSize(p));
   const [qty, setQty] = useState(1);
+  const outOfSeason = isOutOfSeason(p);
+  const available = sizeAvailable(p, size);
+  // Bottles of this size that can still go in the cart (the cart may hold some already).
+  const inCart = items.find((i) => i.product.productId === p.productId && i.size === size)?.qty ?? 0;
+  const room = Math.max(0, available - inCart);
+  const addQty = Math.max(1, Math.min(qty, room));
 
   const clusterImg = CLUSTERS[p.cluster];
   // Only offer sizes the product actually sells.
@@ -169,24 +175,61 @@ function Page() {
               <div className="ml-1 flex items-center gap-2 rounded-full bg-white ring-1 ring-black/10 px-2 py-1">
                 <button onClick={() => setQty(Math.max(1, qty - 1))} className="grid h-7 w-7 place-items-center rounded-full bg-black/5 text-[color:var(--brand)]">−</button>
                 <span className="w-6 text-center text-sm font-bold text-[color:var(--brand)]">{qty}</span>
-                <button onClick={() => setQty(qty + 1)} className="grid h-7 w-7 place-items-center rounded-full bg-black/5 text-[color:var(--brand)]">+</button>
+                <button
+                  onClick={() => setQty(Math.min(qty + 1, Math.max(1, room)))}
+                  disabled={qty >= room}
+                  aria-label="One more"
+                  className="grid h-7 w-7 place-items-center rounded-full bg-black/5 text-[color:var(--brand)] disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  +
+                </button>
               </div>
             </div>
 
+            {outOfSeason ? (
+              <div className="mt-6">
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center rounded-full bg-black/10 text-[color:var(--brand)]/60 px-6 py-3.5 text-sm font-semibold cursor-not-allowed"
+                >
+                  Out of season
+                </button>
+                <p className="mt-2 text-sm text-[color:var(--brand)]/70">Back when the fruit is.</p>
+              </div>
+            ) : room === 0 ? (
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center rounded-full bg-black/10 text-[color:var(--brand)]/60 px-6 py-3.5 text-sm font-semibold cursor-not-allowed"
+                >
+                  {available === 0 ? "Sold out" : "All left are in your cart"}
+                </button>
+                {available === 0 && (
+                  <a
+                    href={preorderRequestHref(p.id)}
+                    className="text-sm font-semibold underline underline-offset-4 text-[color:var(--brand)] hover:text-[color:var(--brand-orange)]"
+                  >
+                    Request a pre-order
+                  </a>
+                )}
+              </div>
+            ) : (
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <button
-                onClick={() => { for (let i = 0; i < qty; i++) add(p, size); }}
+                onClick={() => { for (let i = 0; i < addQty; i++) add(p, size); }}
                 className="inline-flex items-center gap-3 rounded-full text-white pl-6 pr-3 py-3.5 text-sm font-semibold transition hover:opacity-90"
                 style={{ background: p.palette.accent }}
               >
-                Add to cart · {formatNaira(p.prices[size] * qty)}
+                Add to cart · {formatNaira(p.prices[size] * addQty)}
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20">
                   <ShoppingCart className="h-4 w-4" />
                 </span>
               </button>
               <button
                 onClick={() => {
-                  for (let i = 0; i < qty; i++) add(p, size);
+                  for (let i = 0; i < addQty; i++) add(p, size);
                   setOpen(false);
                   navigate({ to: "/checkout" });
                 }}
@@ -195,9 +238,12 @@ function Page() {
                 <Zap className="h-4 w-4" /> Buy now
               </button>
             </div>
-            <div className="mt-3">
-              <StockLabel size={size} available={p.availableBySize[size] ?? p.available} />
-            </div>
+            )}
+            {!outOfSeason && (
+              <div className="mt-3">
+                <StockLabel size={size} available={available} />
+              </div>
+            )}
           </div>
         </div>
       </section>

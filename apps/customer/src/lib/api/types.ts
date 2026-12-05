@@ -6,7 +6,9 @@ export interface ApiVariant {
   size_ml: number;
   sku: string;
   price_ngn: number;
-  /** Available stock at the online-default branch for this specific size. 0 = out of stock. */
+  /** How many of this size the website can sell right now: online shop +
+   *  factories - bottles already promised to open orders. 0 = sold out (or out
+   *  of season). */
   available?: number;
 }
 
@@ -39,8 +41,12 @@ export interface ApiProduct {
   bottle_url: string | null;
   cluster_url: string | null;
   fruit_url: string | null;
+  /** Seasonal Blends. Absent from an older API: treat as not seasonal. */
+  is_seasonal?: boolean;
+  /** False = out of season (only meaningful when is_seasonal). Absent: in season. */
+  in_season?: boolean;
   price_ngn: number;
-  /** Per-flavour available pool at the online-default branch. 0 = out of stock. */
+  /** Sum of the variants' `available`. 0 = nothing can be ordered. */
   available?: number;
   variants: ApiVariant[];
 }
@@ -103,8 +109,9 @@ export interface ApiPlacedOrder {
   id: string;
   order_number: string;
   total_ngn: number;
-  // True when the order is made-to-order (a line is out of stock at the branch
-  // or is a preorder-only size). Drives the gracious checkout confirmation.
+  // True when the online shop was short and the bottles come from the factory
+  // (no stock held now; staff move them before fulfilling). Not shown to the
+  // customer: the order is sold as in stock.
   is_preorder: boolean;
   // redirect_url is null when the order was saved but OPay's payment page could
   // not be opened; the customer completes payment from the order's page.

@@ -4,21 +4,21 @@ import type { Product } from "@/lib/api/mappers";
 import type { Size } from "@/lib/visuals";
 import { serializeCartCookie } from "@/lib/cart-cookie";
 import { CART_CLEARED_COOKIE } from "@/lib/checkout-post";
+import { cartLineProblem, clampCartQty, sizeAvailable } from "@/lib/stock-rule";
 
-/** A line is a preorder when the wanted qty exceeds the online-default
- *  branch's available stock for that size. Whole line flips (spec). */
-export const isPreorderLine = (product: Product, size: Size, qty: number): boolean =>
-  qty > (product.availableBySize[size] ?? 0);
+/** A cart line that cannot be checked out as it stands: sold out, out of
+ *  season, or more bottles than are left. Checkout is blocked until it is fixed. */
+export const isUnavailableLine = (product: Product, size: Size, qty: number): boolean =>
+  cartLineProblem(product, size, qty) !== null;
 
 /** The size a one-tap "quick add" should use: the largest size with stock > 0,
- *  otherwise the largest size the product sells (preorder path). */
+ *  otherwise the largest size the product sells (shown as sold out; the add
+ *  button is disabled then). */
 export function quickAddSize(product: Product): Size {
   // Prefer the largest size that has live stock available.
-  const inStock = (["650ml", "330ml"] as const).find(
-    (s) => product.variantIds[s] && (product.availableBySize[s] ?? 0) > 0,
-  );
+  const inStock = (["650ml", "330ml"] as const).find((s) => sizeAvailable(product, s) > 0);
   if (inStock) return inStock;
-  // Fall back to largest available variant (will be a preorder).
+  // Fall back to the largest size the product sells (sold out).
   if (product.variantIds["650ml"]) return "650ml";
   if (product.variantIds["330ml"]) return "330ml";
   return "650ml";
@@ -31,7 +31,6 @@ export interface CartItem {
   variantId: string;
   unitPrice: number;
   qty: number;
-  preorder: boolean;
 }
 
 /** The most recent add-to-cart, so the page can confirm it without opening the
@@ -55,7 +54,10 @@ interface CartCtx {
   lastAdded: LastAdded | null;
   subtotal: number;
   count: number;
-  hasPreorder: boolean;
+  /** Some line is sold out, out of season or over what is left: checkout is blocked. */
+  hasUnavailable: boolean;
+  /** Swap in fresh catalogue copies of the products in the cart (stock may have changed). */
+  refreshProducts: (products: Product[]) => void;
 }
 
 const Ctx = createContext<CartCtx | null>(null);
@@ -86,9 +88,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as CartItem[];
-        // Backfill preorder using stock-driven logic; recompute on every hydration
-        // so stale carts pick up the latest stock figures.
-        setItems(saved.map((i) => ({ ...i, preorder: isPreorderLine(i.product, i.size, i.qty) })));
+        // Stock is judged from the catalogue (refreshProducts swaps in fresh
+        // copies), so a saved cart needs no stock flags. An older cart's
+        // `preorder` key is ignored.
+        setItems(saved);
       }
     } catch {
       /* ignore corrupt cart */
@@ -125,15 +128,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!variantId) return; // size not sellable
     const id = `${product.id}-${size}`;
     const unitPrice = product.prices[size];
+    // Never more than the website can sell (sold out / out of season = 0).
+    const inCart = items.find((i) => i.id === id)?.qty ?? 0;
+    if (inCart + 1 > sizeAvailable(product, size)) return;
     setItems((prev) => {
       const exist = prev.find((i) => i.id === id);
       if (exist) {
-        const newQty = exist.qty + 1;
-        return prev.map((i) =>
-          i.id === id ? { ...i, qty: newQty, preorder: isPreorderLine(product, size, newQty) } : i,
-        );
+        if (exist.qty + 1 > sizeAvailable(product, size)) return prev;
+        return prev.map((i) => (i.id === id ? { ...i, product, qty: exist.qty + 1 } : i));
       }
-      return [...prev, { id, product, size, variantId, unitPrice, qty: 1, preorder: isPreorderLine(product, size, 1) }];
+      return [...prev, { id, product, size, variantId, unitPrice, qty: 1 }];
     });
     track("add_to_cart", {
       currency: CURRENCY,
@@ -151,17 +155,38 @@ export function CartProvider({ children }: { children: ReactNode }) {
       qty <= 0
         ? p.filter((i) => i.id !== id)
         : p.map((i) =>
-            i.id === id ? { ...i, qty, preorder: isPreorderLine(i.product, i.size, qty) } : i,
+            i.id === id
+              ? { ...i, qty: clampCartQty(i.qty, qty, sizeAvailable(i.product, i.size)) }
+              : i,
           ),
     );
   const clear = () => setItems([]);
+  const refreshProducts = (products: Product[]) => {
+    const byId = new Map(products.map((p) => [p.productId, p]));
+    setItems((prev) => prev.map((i) => ({ ...i, product: byId.get(i.product.productId) ?? i.product })));
+  };
 
   const subtotal = items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
   const count = items.reduce((s, i) => s + i.qty, 0);
-  const hasPreorder = items.some((i) => i.preorder);
+  const hasUnavailable = items.some((i) => isUnavailableLine(i.product, i.size, i.qty));
 
   return (
-    <Ctx.Provider value={{ items, add, remove, setQty, clear, open, setOpen, lastAdded, subtotal, count, hasPreorder }}>
+    <Ctx.Provider
+      value={{
+        items,
+        add,
+        remove,
+        setQty,
+        clear,
+        open,
+        setOpen,
+        lastAdded,
+        subtotal,
+        count,
+        hasUnavailable,
+        refreshProducts,
+      }}
+    >
       {children}
     </Ctx.Provider>
   );

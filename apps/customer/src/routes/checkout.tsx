@@ -8,7 +8,9 @@ import {
 import { SiteShell } from "@/components/SiteShell";
 import { RedirectingOverlay } from "@/components/RedirectingOverlay";
 import { useCart, formatNaira } from "@/lib/cart";
-import { fetchBranches, fetchCheckoutCart, fetchDiscounts, requestQuote, placeOrder as placeOrderFn, logCheckoutAttempt } from "@/lib/api/server-fns";
+import { useRefreshCartStock } from "@/lib/cart-refresh";
+import { cartLineProblem, cartLineProblemText, sizeAvailable } from "@/lib/stock-rule";
+import { fetchBranches, fetchCheckoutCart, fetchDiscounts, fetchProducts, requestQuote, placeOrder as placeOrderFn, logCheckoutAttempt } from "@/lib/api/server-fns";
 import { priceWebsiteCart } from "@/lib/discounts";
 import {
   CHECKOUT_POST_PATH,
@@ -22,7 +24,7 @@ import { asApiError } from "@/lib/api/client";
 import type { ApiDeliveryOption, ApiPlacedOrder } from "@/lib/api/types";
 import { NIGERIA_STATES, normalizeState } from "@/lib/nigeria-states";
 import { scheduledIso, orderSchedule, type DeliveryWindow } from "@/lib/schedule";
-import { deliveryPromise, isImmediateSchedule } from "@/lib/availability-label";
+import { isImmediateSchedule } from "@/lib/availability-label";
 import { LIVE_COURIER_QUOTES } from "@/lib/flags";
 import type { Size } from "@/lib/visuals";
 import { webpSrc } from "@/lib/media";
@@ -63,7 +65,9 @@ function postErrorMessage(code: string | undefined): string | null {
     case "fields":
       return "Please add your full name, a valid phone number and delivery address, then place your order again.";
     case "stock":
-      return "A juice in your cart just went out of stock. Adjust your cart and try again.";
+      return "A juice in your cart has just sold out or has fewer bottles left. Remove it or lower the quantity, then try again.";
+    case "season":
+      return "A juice in your cart is out of season. Remove it, then try again.";
     case "branch":
       return "Online ordering is temporarily unavailable. Please try again shortly or order on WhatsApp.";
     case "closed":
@@ -96,7 +100,10 @@ function formatDeliveryDate(dateStr: string): string {
 function Page() {
   const { branches, cart, discountRules } = Route.useLoaderData();
   const search = Route.useSearch();
-  const { items, subtotal, clear } = useCart();
+  const { items, subtotal, clear, hasUnavailable, refreshProducts } = useCart();
+  // Re-read stock once the saved cart is loaded, so a juice that sold out
+  // since it was added shows here before the customer pays.
+  useRefreshCartStock(true);
   // Display only: the server prices the order again when it is placed.
   const clientDiscount = priceWebsiteCart(
     discountRules,
@@ -133,6 +140,11 @@ function Page() {
     image: l.image,
     unitPrice: l.unitPriceNgn,
     stock: l.available,
+    problem: l.unavailable
+      ? l.available === 0
+        ? "Sold out. Remove it to check out."
+        : `Only ${l.available} left. Lower the quantity to check out.`
+      : null,
   }));
   const clientLines = items.map((it) => ({
     key: it.id,
@@ -141,7 +153,11 @@ function Page() {
     qty: it.qty,
     image: it.product.image,
     unitPrice: it.unitPrice,
-    stock: it.product.availableBySize[it.size] ?? 0,
+    stock: sizeAvailable(it.product, it.size),
+    problem: (() => {
+      const pr = cartLineProblem(it.product, it.size, it.qty);
+      return pr ? cartLineProblemText(pr) : null;
+    })(),
   }));
 
   // --- form ---
@@ -155,8 +171,10 @@ function Page() {
   const outsideLagos = normalizeState(form.state) !== "Lagos";
 
   // --- compute delivery schedule from cart lines ---
+  // Every line the website accepts is sold as in stock (the bottles are in the
+  // online shop or at the factory), same as the server's schedule.
   const lineKinds = useMemo(
-    () => items.map((i) => ({ sizeMl: sizeToMl(i.size), inStock: !i.preorder })),
+    () => items.map((i) => ({ sizeMl: sizeToMl(i.size), inStock: true })),
     [items],
   );
   const sched = useMemo(() => orderSchedule(new Date(), lineKinds), [lineKinds]);
@@ -168,8 +186,8 @@ function Page() {
   // ASAP is only available when same-day delivery is actually feasible.
   const [mode, setMode] = useState<"asap" | "schedule">(immediate ? "asap" : "schedule");
   useEffect(() => {
-    // When same-day is no longer feasible (cart now has a preorder line), force
-    // scheduling. When it becomes feasible again, leave the customer's choice be.
+    // When same-day is no longer feasible (too late today), force scheduling.
+    // When it becomes feasible again, leave the customer's choice be.
     if (!immediate) setMode("schedule");
   }, [immediate]);
 
@@ -289,6 +307,10 @@ function Page() {
   // Lines whose variant is no longer sellable were dropped when the server
   // rebuilt the basket. Say so — otherwise the basket just silently shrinks.
   const droppedCount = hydrated ? 0 : cart.droppedVariantIds.length;
+  // A sold-out, out-of-season or over-quantity line blocks the order (the
+  // server would refuse it anyway). Server cart before hydration, so the
+  // no-JavaScript form follows the same rule.
+  const blockedByStock = hydrated ? hasUnavailable : cart.hasUnavailable;
 
   // Schedule is always valid — orderSchedule already rolls forward off-hours/past windows.
   const scheduleValid = true;
@@ -310,7 +332,7 @@ function Page() {
   // hydration requirement, because it is a native form submit that the server
   // handles. Only a genuinely busy/blocked state disables it.
   const canPlace =
-    lines.length > 0 && !!branchId && scheduleValid && !placing && !quoting;
+    lines.length > 0 && !!branchId && scheduleValid && !placing && !quoting && !blockedByStock;
 
   // Fire-and-forget diagnostic log of each checkout stage (delivery details,
   // error, response). Wrapped so logging can never break the order.
@@ -468,7 +490,12 @@ function Page() {
         return;
       }
       let message: string;
-      if (err && (err.code === "conflict" || err.status === 422)) {
+      if (err && (err.code === "out_of_stock" || err.code === "out_of_season")) {
+        // The API names the juice in plain words. Re-read stock so the cart
+        // shows which line to remove or lower.
+        message = `${err.message} Remove it or lower the quantity, then place your order again.`;
+        fetchProducts().then(refreshProducts).catch(() => {});
+      } else if (err && (err.code === "conflict" || err.status === 422)) {
         // Stock/validation conflict — the API message explains (e.g. "only N left").
         message = `${err.message} Adjust your cart and try again.`;
       } else if (err && err.code === "validation_failed" && err.message === "invalid request") {
@@ -723,8 +750,11 @@ function Page() {
                     <div className="flex-1 min-w-0">
                       <div className="font-semibold truncate">{it.name}</div>
                       <div className="text-xs text-white/60">{it.size} · ×{it.qty}</div>
-                      <div className={`mt-0.5 text-[11px] ${it.stock > 0 ? "text-white/50" : "text-[color:var(--brand-orange)] font-medium"}`}>
-                        {it.stock > 0 ? `${it.stock} in stock` : deliveryPromise(it.size as Size, 0)}
+                      <div
+                        className={`mt-0.5 text-[11px] ${it.problem ? "text-[color:var(--brand-orange)] font-medium" : "text-white/50"}`}
+                        role={it.problem ? "alert" : undefined}
+                      >
+                        {it.problem ?? `${it.stock} in stock`}
                       </div>
                     </div>
                     <div className="font-semibold shrink-0">{formatNaira(it.unitPrice * it.qty)}</div>
@@ -755,7 +785,13 @@ function Page() {
                   <>Place order — {formatNaira(totalDisplay)}</>
                 )}
               </button>
-              <p className="mt-2 text-center text-[11px] text-white/50">You'll pay securely online.</p>
+              {blockedByStock ? (
+                <p className="mt-2 text-center text-[11px] font-semibold text-[color:var(--brand-orange)]" role="status">
+                  Some juice in your order is no longer available. Remove it or lower the quantity to continue.
+                </p>
+              ) : (
+                <p className="mt-2 text-center text-[11px] text-white/50">You'll pay securely online.</p>
+              )}
             </aside>
           </form>
         )}

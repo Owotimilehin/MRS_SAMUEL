@@ -71,7 +71,7 @@ export function PlaceOrderDialog({
   const discountNgn = applied?.discountNgn ?? 0;
   const discountLabel = applied?.rule.name ?? null;
   const total = subtotal - discountNgn + (fee ?? 0);
-  const preorder = lines.some((l) => l.sellable && !l.in_stock);
+  const soldOut = lines.some((l) => l.sellable && !l.in_stock);
   const problem = !branchName
     ? NO_BRANCH
     : lines.length === 0
@@ -106,7 +106,11 @@ export function PlaceOrderDialog({
           ? "This customer has no usable phone number."
           : reason === "item_not_sellable"
             ? "One of these juices can no longer be ordered. Remove it and try again."
-            : humanizeError(err),
+            : err instanceof ApiError && err.code === "out_of_stock"
+              ? "Not enough stock in the shop and the factory for this order. Lower the quantity or remove the sold-out juice."
+              : err instanceof ApiError && err.code === "out_of_season"
+                ? "One of these juices is out of season and cannot be ordered. Remove it and try again."
+                : humanizeError(err),
       );
     } finally {
       setBusy(false);
@@ -203,9 +207,9 @@ export function PlaceOrderDialog({
           <dt style={{ fontWeight: 800 }}>Total</dt>
           <dd style={{ fontWeight: 800 }}>{formatNaira(total)}</dd>
         </dl>
-        {preorder && (
+        {soldOut && (
           <div className="ibx-cart__note">
-            Some of this is out of stock, so it will be a made-to-order (preorder) order. The customer still pays now.
+            Some of this is sold out in the shop and the factory. The order will be refused until you lower the quantity or remove it.
           </div>
         )}
 

@@ -1036,7 +1036,7 @@ export function cartLineNote(line: {
   if (line.price_differs && line.meta_price != null) {
     notes.push(`Price in WhatsApp was ₦${Math.round(line.meta_price).toLocaleString("en-NG")}. The shop price is used.`);
   }
-  if (!line.in_stock) notes.push("Out of stock: this will become a made-to-order (preorder) order.");
+  if (!line.in_stock) notes.push("Sold out: the shop and the factory do not have enough. Lower the quantity or remove it.");
   return notes.length ? notes.join(" ") : null;
 }
 

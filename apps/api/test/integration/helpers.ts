@@ -5,7 +5,7 @@ import postgres from "postgres";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { createDbClient, adminUser, assertNonProdDb, branch, product, productVariant, productPrice, stockLedger, saleOrder } from "@ms/db";
+import { createDbClient, adminUser, assertNonProdDb, branch, product, productVariant, productPrice, stockLedger, saleOrder, factory } from "@ms/db";
 import { hashPassword } from "../../src/auth/argon.js";
 import type { AdminRole, Capability } from "@ms/shared";
 import type { Hono } from "hono";
@@ -209,20 +209,52 @@ export async function setOnlineDefaultBranch(
   await db.update(branch).set({ isOnlineDefault: true }).where(eq(branch.id, branchId));
 }
 
-/** Insert a raw branch stock ledger row (opening_balance source). */
+/**
+ * Insert a raw branch stock ledger row (opening_balance source). Without
+ * variantId the row is variant-less (legacy, product-level); online orders
+ * and the public catalogue count stock per size, so pass variantId there.
+ */
 export async function addBranchStock(
   db: ReturnType<typeof createDbClient>,
-  opts: { branchId: string; productId: string; qty: number },
+  opts: { branchId: string; productId: string; qty: number; variantId?: string },
 ): Promise<void> {
   const { v4: uuid } = await import("uuid");
   await db.insert(stockLedger).values({
     locationType: "branch",
     locationId: opts.branchId,
     productId: opts.productId,
+    variantId: opts.variantId ?? null,
     delta: opts.qty,
     sourceType: "opening_balance",
     sourceId: uuid(),
   });
+}
+
+/**
+ * Create an active factory holding `qty` bottles of one size (opening_balance
+ * ledger row). Pass factoryId to add to an existing factory. Returns its id.
+ */
+export async function addFactoryStock(
+  db: ReturnType<typeof createDbClient>,
+  opts: { productId: string; variantId: string; qty: number; factoryId?: string },
+): Promise<string> {
+  const { v4: uuid } = await import("uuid");
+  let factoryId = opts.factoryId;
+  if (!factoryId) {
+    const [f] = await db.insert(factory).values({ name: `Test Factory ${uuid().slice(0, 6)}` }).returning();
+    if (!f) throw new Error("addFactoryStock: factory insert failed");
+    factoryId = f.id;
+  }
+  await db.insert(stockLedger).values({
+    locationType: "factory",
+    locationId: factoryId,
+    productId: opts.productId,
+    variantId: opts.variantId,
+    delta: opts.qty,
+    sourceType: "opening_balance",
+    sourceId: uuid(),
+  });
+  return factoryId;
 }
 
 export async function seedUser(

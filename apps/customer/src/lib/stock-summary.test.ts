@@ -25,6 +25,8 @@ function makeProduct(id: string, availableBySize: Partial<Record<Size, number>>)
     prices: { "330ml": 2500, "650ml": 4200 },
     variantIds: {},
     availableBySize,
+    isSeasonal: false,
+    inSeason: true,
   };
 }
 

@@ -21,8 +21,8 @@ function lagosDateStr(d: Date): string {
 /**
  * An order is "immediate" — it goes out today as soon as possible, so there is
  * no window to pick — when its computed schedule lands today (Lagos) with no
- * fixed window. A fixed window means a preorder/scheduled slot; a future date
- * means it can't go out today. Both keep the schedule picker/line.
+ * fixed window. A fixed window means a set slot; a future date means it can't
+ * go out today. Both keep the schedule picker/line.
  */
 export function isImmediateSchedule(
   sched: { date: string; fixedWindow?: DeliveryWindow },
@@ -32,13 +32,13 @@ export function isImmediateSchedule(
 }
 
 /**
- * Reassuring delivery promise for a size given its on-hand count. Out-of-stock
- * items are NOT framed as "preorder / made to order / days away" — they still
- * arrive fast (a stocked-out 650ml is "today, evening"; 330ml is "tomorrow").
+ * Delivery promise for a size the customer can order ("Delivery today").
+ * Every order the website accepts is sold as in stock: the bottles are in the
+ * online shop or at the factory (December 2026 stock rule). A sold-out size
+ * cannot be ordered, so it gets no promise.
  */
-export function deliveryPromise(size: Size, available: number, now: Date = new Date()): string {
-  const inStock = available > 0;
-  const t = lineTarget(now, { sizeMl: sizeToMl(size), inStock });
+export function deliveryPromise(size: Size, now: Date = new Date()): string {
+  const t = lineTarget(now, { sizeMl: sizeToMl(size), inStock: true });
 
   const today = lagosDateStr(now);
   const tomorrow = lagosDateStr(new Date(now.getTime() + 86_400_000));
@@ -55,7 +55,7 @@ export function deliveryPromise(size: Size, available: number, now: Date = new D
   }
 
   const win = t.fixedWindow ? ` (${WINDOW_LABEL[t.fixedWindow]})` : "";
-  return `Delivery ${day}${inStock ? "" : win}`;
+  return `Delivery ${day}${win}`;
 }
 
 /** Real branch stock count line, e.g. "12 in stock". Null when out of stock. */

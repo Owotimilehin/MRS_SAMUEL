@@ -621,6 +621,13 @@
     {
       "idx": 88,
       "version": "7",
+      "when": 1788200000000,
+      "tag": "0091_seasonal_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
       "when": 1788300000000,
       "tag": "0092_discount_rules",
       "breakpoints": true

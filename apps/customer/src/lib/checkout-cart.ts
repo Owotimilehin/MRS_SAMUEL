@@ -20,9 +20,11 @@ export interface ResolvedCartLine {
   size: string;
   unitPriceNgn: number;
   qty: number;
+  /** What the website can sell of this size (0 when sold out or out of season). */
   available: number;
-  /** Wanted qty exceeds available stock — mirrors isPreorderLine() on the client. */
-  preorder: boolean;
+  /** Sold out, out of season, or more than is left: checkout is blocked until
+   *  the line is removed or lowered. Mirrors isUnavailableLine() on the client. */
+  unavailable: boolean;
   lineTotalNgn: number;
   image: string | null;
 }
@@ -31,7 +33,7 @@ export interface ResolvedCart {
   lines: ResolvedCartLine[];
   subtotalNgn: number;
   itemCount: number;
-  hasPreorder: boolean;
+  hasUnavailable: boolean;
   /** Cookie lines whose variant is no longer sellable, dropped from the basket. */
   droppedVariantIds: string[];
 }
@@ -40,7 +42,7 @@ export const EMPTY_CART: ResolvedCart = {
   lines: [],
   subtotalNgn: 0,
   itemCount: 0,
-  hasPreorder: false,
+  hasUnavailable: false,
   droppedVariantIds: [],
 };
 
@@ -67,7 +69,10 @@ export function resolveCart(
     }
     const { product, variant } = hit;
     const unitPriceNgn = variant.price_ngn;
-    const available = variant.available ?? 0;
+    // The API reports 0 for every size of an out-of-season juice; the flag is
+    // checked too in case an older response lacks that.
+    const outOfSeason = product.is_seasonal === true && product.in_season === false;
+    const available = outOfSeason ? 0 : (variant.available ?? 0);
     lines.push({
       variantId: variant.id,
       productSlug: product.slug,
@@ -76,7 +81,7 @@ export function resolveCart(
       unitPriceNgn,
       qty: line.qty,
       available,
-      preorder: line.qty > available,
+      unavailable: line.qty > available,
       lineTotalNgn: unitPriceNgn * line.qty,
       image: product.image_url ?? product.bottle_url ?? null,
     });
@@ -86,7 +91,7 @@ export function resolveCart(
     lines,
     subtotalNgn: lines.reduce((s, l) => s + l.lineTotalNgn, 0),
     itemCount: lines.reduce((s, l) => s + l.qty, 0),
-    hasPreorder: lines.some((l) => l.preorder),
+    hasUnavailable: lines.some((l) => l.unavailable),
     droppedVariantIds,
   };
 }

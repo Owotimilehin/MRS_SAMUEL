@@ -2,14 +2,17 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useCart, formatNaira } from "@/lib/cart";
-import { deliveryPromise } from "@/lib/availability-label";
+import { useRefreshCartStock } from "@/lib/cart-refresh";
+import { cartLineProblem, cartLineProblemText, sizeAvailable } from "@/lib/stock-rule";
 import { webpSrc } from "@/lib/media";
 import { nextTierMessage } from "@ms/shared";
 import { priceWebsiteCart } from "@/lib/discounts";
 import { useDiscountRules } from "@/hooks/useDiscountRules";
 
 export function CartDrawer() {
-  const { items, open, setOpen, setQty, remove, subtotal } = useCart();
+  const { items, open, setOpen, setQty, remove, subtotal, hasUnavailable } = useCart();
+  // Stock may have changed since a juice was added: re-read it when the drawer opens.
+  useRefreshCartStock(open);
   const rules = useDiscountRules();
   const pricing = priceWebsiteCart(
     rules,
@@ -79,11 +82,14 @@ export function CartDrawer() {
                       <span>{item.size}</span>
                     </div>
                     {(() => {
-                      const available = item.product.availableBySize[item.size] ?? 0;
-                      const inStock = available > 0;
+                      const available = sizeAvailable(item.product, item.size);
+                      const problem = cartLineProblem(item.product, item.size, item.qty);
                       return (
-                        <div className={`text-[10px] font-semibold mt-0.5 ${inStock ? "text-[color:var(--brand)]/70" : "text-[color:var(--brand-orange)]"}`}>
-                          {inStock ? `${available} in stock` : deliveryPromise(item.size, 0)}
+                        <div
+                          className={`text-[10px] font-semibold mt-0.5 ${problem ? "text-[color:var(--brand-orange)]" : "text-[color:var(--brand)]/70"}`}
+                          role={problem ? "alert" : undefined}
+                        >
+                          {problem ? cartLineProblemText(problem) : `${available} in stock`}
                         </div>
                       );
                     })()}
@@ -97,7 +103,9 @@ export function CartDrawer() {
                       <span className="w-6 text-center text-sm font-bold">{item.qty}</span>
                       <button
                         onClick={() => setQty(item.id, item.qty + 1)}
-                        className="grid h-7 w-7 place-items-center rounded-full bg-foreground/10 hover:bg-foreground/20"
+                        disabled={item.qty >= sizeAvailable(item.product, item.size)}
+                        aria-label={`One more ${item.product.name}`}
+                        className="grid h-7 w-7 place-items-center rounded-full bg-foreground/10 hover:bg-foreground/20 disabled:opacity-30 disabled:cursor-not-allowed"
                       >
                         <Plus className="h-3 w-3" />
                       </button>
@@ -140,12 +148,17 @@ export function CartDrawer() {
                 <span className="text-sm font-semibold opacity-70">{pricing.applied ? "After discount" : "Subtotal"}</span>
                 <span className="font-display text-2xl font-black">{formatNaira(subtotal - pricing.discountNgn)}</span>
               </div>
+              {hasUnavailable && (
+                <p className="text-center text-xs font-semibold text-[color:var(--brand-orange)]" role="status">
+                  Some juice in your cart is no longer available. Remove it or lower the quantity to check out.
+                </p>
+              )}
               <Link
                 to="/checkout"
                 onClick={() => setOpen(false)}
-                aria-disabled={!items.length}
-                tabIndex={items.length ? 0 : -1}
-                className={`block w-full text-center rounded-full bg-foreground text-background py-4 font-bold shadow-xl transition ${items.length ? "hover:opacity-90" : "opacity-40 pointer-events-none"}`}
+                aria-disabled={!items.length || hasUnavailable}
+                tabIndex={items.length && !hasUnavailable ? 0 : -1}
+                className={`block w-full text-center rounded-full bg-foreground text-background py-4 font-bold shadow-xl transition ${items.length && !hasUnavailable ? "hover:opacity-90" : "opacity-40 pointer-events-none"}`}
               >
                 Checkout
               </Link>

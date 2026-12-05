@@ -28,12 +28,16 @@ export interface Product {
   image: string;
   prices: { "330ml": number; "650ml": number };
   variantIds: Partial<Record<Size, string>>;
-  /** Per-size available stock at the online-default branch (from Task 2 catalog API).
-   *  0 = out of stock for that size. */
+  /** Per-size count the website can sell right now (online shop + factories,
+   *  minus bottles already promised). 0 = sold out for that size. The API
+   *  already reports 0 for every size of an out-of-season juice. */
   availableBySize: Partial<Record<Size, number>>;
-  /** Per-flavour available pool at the online-default branch. Absence means API
-   *  did not return it (older bundle); treat as in-stock (no badge). */
+  /** Sum over the sizes. Absence means the API did not return it (older bundle). */
   available?: number;
+  /** In the "Seasonal Blends" section. */
+  isSeasonal: boolean;
+  /** False = out of season: shown greyed, cannot be added. Only read when isSeasonal. */
+  inSeason: boolean;
   note?: string;
 }
 
@@ -71,6 +75,8 @@ export function toUiProduct(api: ApiProduct): Product {
     variantIds,
     availableBySize,
     available: api.available,
+    isSeasonal: api.is_seasonal ?? false,
+    inSeason: api.in_season ?? true,
     ...(api.note ? { note: api.note } : {}),
   };
 }
