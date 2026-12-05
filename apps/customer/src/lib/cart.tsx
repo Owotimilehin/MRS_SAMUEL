@@ -34,6 +34,15 @@ export interface CartItem {
   preorder: boolean;
 }
 
+/** The most recent add-to-cart, so the page can confirm it without opening the
+ *  cart. `at` changes on every add (even of the same juice) so listeners can
+ *  key an effect on it. */
+export interface LastAdded {
+  at: number;
+  product: Product;
+  size: Size;
+}
+
 interface CartCtx {
   items: CartItem[];
   add: (product: Product, size: Size) => void;
@@ -42,6 +51,7 @@ interface CartCtx {
   clear: () => void;
   open: boolean;
   setOpen: (v: boolean) => void;
+  lastAdded: LastAdded | null;
   subtotal: number;
   count: number;
   hasPreorder: boolean;
@@ -53,6 +63,7 @@ const STORAGE_KEY = "ms_cart_v2";
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [open, setOpen] = useState(false);
+  const [lastAdded, setLastAdded] = useState<LastAdded | null>(null);
   // False until the localStorage load below has run, so the persist effect
   // cannot write an empty basket over a saved one on first render.
   const loadedRef = useRef(false);
@@ -128,7 +139,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       value: unitPrice,
       items: [{ item_id: product.id, item_name: product.name, item_variant: size, price: unitPrice, quantity: 1 }],
     });
-    setOpen(true);
+    // Adding keeps the customer on the page: the floating cart bubble confirms
+    // it. The drawer opens only when they tap the cart.
+    setLastAdded({ at: Date.now(), product, size });
   };
 
   const remove = (id: string) => setItems((p) => p.filter((i) => i.id !== id));
@@ -147,7 +160,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const hasPreorder = items.some((i) => i.preorder);
 
   return (
-    <Ctx.Provider value={{ items, add, remove, setQty, clear, open, setOpen, subtotal, count, hasPreorder }}>
+    <Ctx.Provider value={{ items, add, remove, setQty, clear, open, setOpen, lastAdded, subtotal, count, hasPreorder }}>
       {children}
     </Ctx.Provider>
   );
