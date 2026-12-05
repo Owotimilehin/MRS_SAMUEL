@@ -62,20 +62,20 @@ describe("ruleDiscountNgn: each kind", () => {
     expect(ruleDiscountNgn(rule({ percentOff: 5 }), CART)).toBe(450);
     expect(ruleDiscountNgn(rule({ percentOff: 7 }), [{ unitPriceNgn: 999, quantity: 1 }])).toBe(69); // 69.93
   });
-  it("percent 100 takes the whole subtotal", () => {
-    expect(ruleDiscountNgn(rule({ percentOff: 100 }), CART)).toBe(9000);
+  it("no rule takes more than 90% of the juice total, so there is always something to pay", () => {
+    // 100% off, more naira than the cart is worth, every bottle free: all cut back.
+    expect(ruleDiscountNgn(rule({ percentOff: 100 }), CART)).toBe(8100);
+    expect(ruleDiscountNgn(rule({ kind: "amount", percentOff: null, amountOffNgn: 50_000 }), CART)).toBe(8100);
+    expect(ruleDiscountNgn(rule({ kind: "free_bottle", percentOff: null, freeBottles: 9 }), CART)).toBe(8100);
+    expect(ruleDiscountNgn(rule({ percentOff: 90 }), CART)).toBe(8100);
   });
-  it("amount is capped at the subtotal", () => {
+  it("amount comes off as given when the cart is worth more", () => {
     expect(ruleDiscountNgn(rule({ kind: "amount", percentOff: null, amountOffNgn: 1000 }), CART)).toBe(1000);
-    expect(ruleDiscountNgn(rule({ kind: "amount", percentOff: null, amountOffNgn: 50_000 }), CART)).toBe(9000);
   });
   it("free_bottle takes the cheapest bottles", () => {
     const free = (n: number) => rule({ kind: "free_bottle", percentOff: null, freeBottles: n });
     expect(ruleDiscountNgn(free(1), CART)).toBe(2500);
     expect(ruleDiscountNgn(free(2), CART)).toBe(5000);
-    expect(ruleDiscountNgn(free(3), CART)).toBe(9000);
-    // More free bottles than the cart holds: capped at the subtotal.
-    expect(ruleDiscountNgn(free(9), CART)).toBe(9000);
   });
   it("free_bottle picks the cheapest even when it is the last line", () => {
     const lines = [
@@ -225,10 +225,14 @@ describe("discountRuleProblems", () => {
     expect(discountRuleProblems({ ...base, name: " " })).toHaveLength(1);
     expect(discountRuleProblems({ ...base, minBottles: 0 })).toHaveLength(1);
     expect(discountRuleProblems({ ...base, percentOff: 0 })).toHaveLength(1);
-    expect(discountRuleProblems({ ...base, percentOff: 101 })).toHaveLength(1);
+    expect(discountRuleProblems({ ...base, percentOff: 91 })).toHaveLength(1);
+    expect(discountRuleProblems({ ...base, percentOff: 90 })).toEqual([]);
     expect(discountRuleProblems({ ...base, kind: "amount", amountOffNgn: null })).toHaveLength(1);
     expect(discountRuleProblems({ ...base, kind: "free_bottle", freeBottles: 0 })).toHaveLength(1);
     expect(discountRuleProblems({ ...base, kind: "free_bottle", freeBottles: 4 })).toHaveLength(1);
+    // Every bottle free would be a ₦0 order.
+    expect(discountRuleProblems({ ...base, kind: "free_bottle", freeBottles: 3 })).toHaveLength(1);
+    expect(discountRuleProblems({ ...base, kind: "free_bottle", freeBottles: 2 })).toEqual([]);
     expect(discountRuleProblems({ ...base, startsAt: "2026-12-10T00:00:00Z", endsAt: "2026-12-09T00:00:00Z" })).toHaveLength(1);
   });
 });

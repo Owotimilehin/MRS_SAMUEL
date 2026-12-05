@@ -132,6 +132,9 @@ delivery_fee_ngn`.
   channel, and total bottles >= `min_bottles`.
 - `percent`: floor(subtotal x percent / 100). `amount`: min(amount, subtotal).
   `free_bottle`: sum of the `free_bottles` cheapest unit prices in the cart.
+- No rule takes more than 90% of the juice total, so an online order always has
+  something to pay (the payment provider cannot take ₦0). The rule form refuses
+  more than 90% off and "every bottle free".
 - Exactly one rule applies: the eligible rule with the largest discount (ties:
   higher `min_bottles`, then older rule). No stacking.
 - `nextTier`: the not-yet-eligible rule with the smallest `min_bottles` above

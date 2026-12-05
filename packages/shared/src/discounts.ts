@@ -10,6 +10,15 @@
 import { formatNaira } from "./catalogue.js";
 
 export const DISCOUNT_KINDS = ["percent", "amount", "free_bottle"] as const;
+
+/**
+ * The most a discount may take off the juice total, as a percentage. A rule
+ * that would take more (100% off, more naira than the cart is worth, every
+ * bottle free) is cut back to this, so an online order always has something to
+ * pay: the payment provider cannot take a ₦0 payment, and an order nobody can
+ * pay for sits unpaid until it expires.
+ */
+export const MAX_DISCOUNT_PERCENT = 90;
 export type DiscountKind = (typeof DISCOUNT_KINDS)[number];
 
 /** Where an order comes from. `till` is stored but not used until the new till ships. */
@@ -94,7 +103,8 @@ export function isRuleLive(rule: DiscountRule, channel: DiscountChannel, now: Da
 
 /**
  * What the rule would take off these lines, ignoring eligibility (bottle count,
- * dates, channel). Never more than the subtotal, never negative.
+ * dates, channel). Never negative, and never more than MAX_DISCOUNT_PERCENT of
+ * the subtotal.
  *   percent:     floor(subtotal x percent / 100)
  *   amount:      min(amount, subtotal)
  *   free_bottle: the `free_bottles` cheapest bottles in the cart
@@ -115,7 +125,8 @@ export function ruleDiscountNgn(rule: DiscountRule, lines: readonly DiscountLine
     prices.sort((a, b) => a - b);
     off = prices.slice(0, free).reduce((n, p) => n + p, 0);
   }
-  return Math.max(0, Math.min(subtotal, Math.floor(off)));
+  const most = Math.floor((subtotal * MAX_DISCOUNT_PERCENT) / 100);
+  return Math.max(0, Math.min(most, Math.floor(off)));
 }
 
 /**
@@ -237,8 +248,13 @@ export function discountRuleProblems(r: {
   if (!r.name.trim()) out.push("Give the discount a name customers will see.");
   if (!Number.isInteger(r.minBottles) || r.minBottles < 1) out.push("The minimum number of bottles must be 1 or more.");
   if (r.kind === "percent") {
-    if (r.percentOff == null || !Number.isInteger(r.percentOff) || r.percentOff < 1 || r.percentOff > 100) {
-      out.push("The percentage off must be a whole number from 1 to 100.");
+    if (
+      r.percentOff == null ||
+      !Number.isInteger(r.percentOff) ||
+      r.percentOff < 1 ||
+      r.percentOff > MAX_DISCOUNT_PERCENT
+    ) {
+      out.push(`The percentage off must be a whole number from 1 to ${MAX_DISCOUNT_PERCENT}.`);
     }
   } else if (r.kind === "amount") {
     if (r.amountOffNgn == null || !Number.isInteger(r.amountOffNgn) || r.amountOffNgn < 1) {
@@ -246,8 +262,8 @@ export function discountRuleProblems(r: {
     }
   } else if (r.freeBottles == null || !Number.isInteger(r.freeBottles) || r.freeBottles < 1) {
     out.push("The number of free bottles must be 1 or more.");
-  } else if (r.freeBottles > r.minBottles) {
-    out.push("The free bottles cannot be more than the minimum number of bottles.");
+  } else if (r.freeBottles >= r.minBottles) {
+    out.push("The free bottles must be fewer than the minimum number of bottles, so the customer pays for at least one.");
   }
   if (r.startsAt != null && r.endsAt != null && ms(r.endsAt) <= ms(r.startsAt)) {
     out.push("The end date must be after the start date.");

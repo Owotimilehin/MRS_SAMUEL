@@ -323,7 +323,7 @@ function DiscountForm({ mode, rule, onClose, onSaved }: { mode: "create" | "edit
         {kind === "percent" && (
           <div className="field">
             <label className="field__label">Percentage off</label>
-            <input className="input" type="number" min={1} max={100} value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="5" required />
+            <input className="input" type="number" min={1} max={90} value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="5" required />
             <span className="field__hint">Taken off the juice total, rounded down to the naira.</span>
           </div>
         )}
