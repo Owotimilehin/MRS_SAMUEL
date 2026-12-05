@@ -78,6 +78,7 @@ const DiscountsPage = lazyNamed(() => import("./routes/owner/discounts.js"), "Di
 const LeadsPage = lazyNamed(() => import("./routes/owner/leads.js"), "LeadsPage");
 const OrdersPage = lazyNamed(() => import("./routes/owner/orders.js"), "OrdersPage");
 const PreordersPage = lazyNamed(() => import("./routes/owner/preorders.js"), "PreordersPage");
+const PreorderRequestsPage = lazyNamed(() => import("./routes/owner/preorder-requests.js"), "PreorderRequestsPage");
 const OrderDetailPage = lazyNamed<{ saleId: string }>(
   () => import("./routes/owner/order-detail.js"),
   "OrderDetailPage",
@@ -203,6 +204,10 @@ const BranchExpensesPage = lazyNamed<{ branchId: string }>(
 const BranchPreordersPage = lazyNamed<{ branchId: string }>(
   () => import("./routes/branch/preorders.js"),
   "BranchPreordersPage",
+);
+const BranchPreorderRequestsPage = lazyNamed<{ branchId: string }>(
+  () => import("./routes/branch/preorder-requests.js"),
+  "BranchPreorderRequestsPage",
 );
 const BranchOnlineOrdersPage = lazyNamed<{ branchId: string }>(
   () => import("./routes/branch/online-orders.js"),
@@ -362,6 +367,11 @@ const preordersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/owner/preorders",
   component: () => guarded(<L><PreordersPage /></L>),
+});
+const preorderRequestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/owner/preorder-requests",
+  component: () => guarded(<L><PreorderRequestsPage /></L>),
 });
 const orderDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -635,6 +645,12 @@ const branchPreordersRoute = createRoute({
   component: () =>
     guarded(<L><WithBranchId render={(id) => <BranchPreordersPage branchId={id} />} /></L>),
 });
+const branchPreorderRequestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/branch/preorder-requests",
+  component: () =>
+    guarded(<L><WithBranchId render={(id) => <BranchPreorderRequestsPage branchId={id} />} /></L>),
+});
 const branchReturnsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/branch/returns",
@@ -726,6 +742,7 @@ const routeTree = rootRoute.addChildren([
   reviewRoute,
   ordersRoute,
   preordersRoute,
+  preorderRequestsRoute,
   orderDetailRoute,
   customersRoute,
   customerDetailRoute,
@@ -787,6 +804,7 @@ const routeTree = rootRoute.addChildren([
   branchDeviceRoute,
   branchOnlineOrdersRoute,
   branchOnlineOrderDetailRoute,
+  branchPreorderRequestsRoute,
 ]);
 
 export const router = createRouter({

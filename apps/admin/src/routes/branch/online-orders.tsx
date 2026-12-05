@@ -7,6 +7,7 @@ import { ngn, formatDateTime } from "../../lib/format.js";
 import { InlineLoader } from "../../components/Spinner.js";
 import { toast } from "../../lib/toast.js";
 import { BranchTabs } from "../../components/BranchTabs.js";
+import { ORDER_TABS } from "../../components/branch-tabs.js";
 import { StatHero } from "../../components/StatHero.js";
 
 // Shape returned by GET /online-orders/active — snake_case, matching the API.
@@ -94,10 +95,7 @@ export function BranchOnlineOrdersPage({ branchId }: { branchId: string }): JSX.
           { label: "Ready", value: ready.length },
         ]}
       />
-      <BranchTabs items={[
-        { to: "/branch/online-orders", label: "Online", cap: "sales.view" },
-        { to: "/branch/preorders", label: "Preorders", cap: "pos.preorder" },
-      ]} />
+      <BranchTabs items={ORDER_TABS} />
 
       {loading ? (
         <InlineLoader />

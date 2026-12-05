@@ -34,6 +34,7 @@ import {
   Percent,
   Inbox,
   Hourglass,
+  MessageSquareText,
   ShoppingBag,
   ExternalLink,
   X,
@@ -70,6 +71,7 @@ const NAV_OVERVIEW: NavLink[] = [
 const NAV_SALES: NavLink[] = [
   { to: "/owner/orders", label: "Orders", Icon: ReceiptText, cap: "sales.view" },
   { to: "/owner/online-orders", label: "Online orders", Icon: ShoppingBag, cap: "sales.view" },
+  { to: "/owner/preorder-requests", label: "Pre-order requests", Icon: MessageSquareText, cap: "sales.view" },
   { to: "/owner/preorders", label: "Preorders", Icon: Hourglass, cap: "orders.manage" },
   { to: "/owner/returns", label: "Returns", Icon: Undo2, cap: "returns.approve" },
   { to: "/owner/customers", label: "Customers", Icon: User, cap: "customers.view" },

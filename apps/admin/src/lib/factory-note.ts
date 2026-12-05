@@ -23,7 +23,7 @@ const OPEN = new Set(["confirmed", "paid"]);
 export function factoryNote(o: {
   channel: string;
   isPreorder?: boolean | null;
-  isPreorderRequest?: boolean | null;
+  isPreorderRequest?: boolean | null | undefined;
   producedAt?: string | null;
   status: string;
 }): string | null {
