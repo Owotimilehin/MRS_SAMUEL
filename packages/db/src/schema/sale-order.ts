@@ -5,6 +5,7 @@ import { product } from "./product.js";
 import { productVariant } from "./product-variant.js";
 import { productPrice } from "./product-price.js";
 import { adminUser } from "./admin-user.js";
+import { discountRule } from "./discount-rule.js";
 
 export const saleChannel = pgEnum("sale_channel", [
   "walkup",
@@ -105,6 +106,12 @@ export const saleOrder = pgTable("sale_order", {
   paymentProvider: text("payment_provider"),
   // Secondary contact for delivery when the primary phone isn't reachable on WhatsApp.
   altPhone: text("alt_phone"),
+  // Discount (migration 0092): total_ngn = subtotal_ngn - discount_ngn + delivery_fee_ngn.
+  // Set by placeOnlineOrder from the one rule that applied; walk-up sales are always 0.
+  discountNgn: integer("discount_ngn").notNull().default(0),
+  discountRuleId: uuid("discount_rule_id").references(() => discountRule.id),
+  // The rule's name as the customer saw it when ordering.
+  discountLabel: text("discount_label"),
 }, (t) => ({
   // Reports/dashboards filter status IN (...) over a created_at_local range; the
   // status column leads so the range scan on created_at_local stays sargable.
