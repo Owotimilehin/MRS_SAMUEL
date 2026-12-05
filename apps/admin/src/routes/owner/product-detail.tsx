@@ -43,6 +43,10 @@ interface Product {
   displayOrder: number;
   imageUrl: string | null;
   isActive: boolean;
+  /** Seasonal Blends section on the website. */
+  isSeasonal: boolean;
+  /** False (with isSeasonal) = out of season: shown greyed, cannot be ordered. */
+  inSeason: boolean;
   tagline: string | null;
   story: string | null;
   pairing: string | null;
@@ -224,6 +228,29 @@ export function ProductDetailPage({ productId }: { productId: string }): JSX.Ele
     }
   }
 
+  async function setSeason(patch: { is_seasonal?: boolean; in_season?: boolean }): Promise<void> {
+    if (!product) return;
+    setActing(true);
+    setError(null);
+    try {
+      await api(`/products/${productId}`, { method: "PATCH", body: JSON.stringify(patch) });
+      showFlash(
+        patch.is_seasonal !== undefined
+          ? patch.is_seasonal
+            ? "Now shown under Seasonal Blends"
+            : "No longer a seasonal juice"
+          : patch.in_season
+            ? "In season: customers can order it"
+            : "Out of season: customers cannot order it",
+      );
+      await load();
+    } catch (err) {
+      setError(humanizeError(err));
+    } finally {
+      setActing(false);
+    }
+  }
+
   async function doDelete(): Promise<void> {
     setActing(true);
     setError(null);
@@ -393,6 +420,46 @@ export function ProductDetailPage({ productId }: { productId: string }): JSX.Ele
                   ) : (
                     <span className="pill pill--ink">Hidden</span>
                   )
+                }
+              />
+              <Field
+                label="Seasonal juice"
+                value={
+                  <label style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={product.isSeasonal}
+                      disabled={acting}
+                      onChange={(e) => void setSeason({ is_seasonal: e.target.checked })}
+                      aria-label="Seasonal juice"
+                    />
+                    <span style={{ fontSize: 13 }}>
+                      {product.isSeasonal ? "Yes, shown under Seasonal Blends" : "No"}
+                    </span>
+                  </label>
+                }
+              />
+              <Field
+                label="In season now"
+                value={
+                  <label style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={product.inSeason}
+                      disabled={acting || !product.isSeasonal}
+                      onChange={(e) => void setSeason({ in_season: e.target.checked })}
+                      aria-label="In season now"
+                    />
+                    <span style={{ fontSize: 13, color: product.isSeasonal ? undefined : "var(--ink-soft)" }}>
+                      {!product.isSeasonal
+                        ? "Only for seasonal juices"
+                        : product.inSeason
+                          ? "Yes, customers can order it"
+                          : "No, shown as out of season and cannot be ordered"}
+                    </span>
+                  </label>
                 }
               />
               <Field label="Display order" value={String(product.displayOrder)} />

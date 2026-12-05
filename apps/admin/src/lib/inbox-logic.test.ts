@@ -779,9 +779,9 @@ describe("cart card wording", () => {
     expect(cartLineNote(line)).toBeNull();
     expect(cartLineNote({ ...line, price_differs: true, meta_price: 1400 })).toBe("Price in WhatsApp was ₦1,400. The shop price is used.");
     expect(cartLineNote({ ...line, sellable: false, price_differs: true })).toBe("No longer sold. Remove it to continue.");
-    expect(cartLineNote({ ...line, in_stock: false })).toBe("Out of stock: this will become a made-to-order (preorder) order.");
+    expect(cartLineNote({ ...line, in_stock: false })).toBe("Sold out: the shop and the factory do not have enough. Lower the quantity or remove it.");
     expect(cartLineNote({ ...line, in_stock: false, price_differs: true, meta_price: 7.99 })).toBe(
-      "Price in WhatsApp was ₦8. The shop price is used. Out of stock: this will become a made-to-order (preorder) order.",
+      "Price in WhatsApp was ₦8. The shop price is used. Sold out: the shop and the factory do not have enough. Lower the quantity or remove it.",
     );
   });
 

@@ -10,6 +10,7 @@ import { DeliveryDateEditor } from "../../components/DeliveryDateEditor.js";
 import { deriveOrderJourney } from "../../lib/order-journey.js";
 import { deriveOrderActions, type OrderActionId } from "../../lib/order-actions.js";
 import { api, humanizeError } from "../../lib/api.js";
+import { factoryNote } from "../../lib/factory-note.js";
 import { ngn, formatDateTime } from "../../lib/format.js";
 import { InlineLoader } from "../../components/Spinner.js";
 import { useAuthUser, useCan } from "../../lib/auth.js";
@@ -523,6 +524,18 @@ export function OrderDetailPage({ saleId }: { saleId: string }): JSX.Element {
                 </div>
               )}
             </header>
+            {(() => {
+              const note = factoryNote(data);
+              return note ? (
+                <div
+                  role="note"
+                  className="card"
+                  style={{ borderColor: "rgba(217,119,6,0.35)", background: "rgba(245,158,11,0.08)", fontWeight: 600, marginBottom: 12 }}
+                >
+                  {note}
+                </div>
+              ) : null;
+            })()}
 
             <EditItemsCard
               branchId={branchId}
