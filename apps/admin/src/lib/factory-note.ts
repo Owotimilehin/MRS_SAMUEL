@@ -7,6 +7,13 @@
  */
 export const FACTORY_NOTE = "Shop is short. Bring bottles from the factory before fulfilling.";
 
+/**
+ * Track D: an accepted pre-order request is also saved with is_preorder =
+ * true, but nothing was there to sell: staff agreed to make or source it.
+ */
+export const PREORDER_REQUEST_NOTE =
+  "Accepted pre-order request. Make or source these bottles for the delivery date, then fulfil it from Preorders.";
+
 const OPEN = new Set(["confirmed", "paid"]);
 
 /**
@@ -16,9 +23,11 @@ const OPEN = new Set(["confirmed", "paid"]);
 export function factoryNote(o: {
   channel: string;
   isPreorder?: boolean | null;
+  isPreorderRequest?: boolean | null;
   producedAt?: string | null;
   status: string;
 }): string | null {
   if (o.channel !== "online" || !o.isPreorder || o.producedAt) return null;
-  return OPEN.has(o.status) ? FACTORY_NOTE : null;
+  if (!OPEN.has(o.status)) return null;
+  return o.isPreorderRequest ? PREORDER_REQUEST_NOTE : FACTORY_NOTE;
 }

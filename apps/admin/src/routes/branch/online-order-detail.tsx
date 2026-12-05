@@ -60,6 +60,7 @@ interface Sale {
   scheduledDeliveryAt?: string | null;
   deliveryState?: string | null;
   isPreorder?: boolean;
+  isPreorderRequest?: boolean;
   producedAt?: string | null;
   paymentMethod: string;
   subtotalNgn: number;
