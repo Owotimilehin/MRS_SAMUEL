@@ -28,6 +28,8 @@ export interface GaPurchaseInput {
   orderNumber: string;
   totalNgn: number;
   deliveryFeeNgn: number;
+  /** The discount rule's name when the order had one (track C); sent as GA4's `coupon`. */
+  discountLabel?: string | null;
   clientId: string | null;
   sessionId: string | null;
   items: { id: string; name: string; sizeMl: number | null; priceNgn: number; quantity: number }[];
@@ -58,6 +60,8 @@ export function buildPurchaseBody(input: GaPurchaseInput): Record<string, unknow
       quantity: i.quantity,
     })),
   };
+  // `value` is the order total, which is already after any discount.
+  if (input.discountLabel) params.coupon = input.discountLabel;
   if (input.sessionId) params.session_id = input.sessionId;
   return {
     client_id: input.clientId ?? fallbackClientId(input.orderNumber),
@@ -77,6 +81,8 @@ export async function sendGaPurchase(db: DbClient, saleOrderId: string): Promise
         channel: saleOrder.channel,
         totalNgn: saleOrder.totalNgn,
         deliveryFeeNgn: saleOrder.deliveryFeeNgn,
+        discountNgn: saleOrder.discountNgn,
+        discountLabel: saleOrder.discountLabel,
       })
       .from(saleOrder)
       .where(eq(saleOrder.id, saleOrderId));
@@ -108,6 +114,7 @@ export async function sendGaPurchase(db: DbClient, saleOrderId: string): Promise
       orderNumber: o.orderNumber,
       totalNgn: o.totalNgn,
       deliveryFeeNgn: o.deliveryFeeNgn ?? 0,
+      discountLabel: o.discountNgn > 0 ? o.discountLabel : null,
       clientId: str(r.ga_client_id),
       sessionId: str(r.ga_session_id),
       items: lines.map((l) => ({ ...l, sizeMl: l.sizeMl ?? null })),

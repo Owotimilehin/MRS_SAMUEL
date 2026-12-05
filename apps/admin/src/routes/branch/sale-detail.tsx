@@ -65,6 +65,8 @@ interface Sale {
   subtotalNgn: number;
   deliveryFeeNgn: number;
   totalNgn: number;
+  discountNgn?: number;
+  discountLabel?: string | null;
   paymentMethod: string;
   paymentStatus: string;
   externalReference: string | null;
@@ -222,6 +224,8 @@ export function SaleDetailPage({ branchId, saleId }: { branchId: string; saleId:
           lineTotalNgn: it.lineTotalNgn,
         })),
         subtotalNgn: sale.subtotalNgn,
+        discountNgn: sale.discountNgn ?? 0,
+        discountLabel: sale.discountLabel ?? null,
         totalNgn: sale.totalNgn,
       });
       await printAndToast(data);
@@ -289,6 +293,9 @@ export function SaleDetailPage({ branchId, saleId }: { branchId: string; saleId:
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
               <Field label="Subtotal" value={ngn(sale.subtotalNgn)} />
+              {(sale.discountNgn ?? 0) > 0 && (
+                <Field label={sale.discountLabel ?? "Discount"} value={`−${ngn(sale.discountNgn ?? 0)}`} />
+              )}
               <Field label="Delivery" value={ngn(sale.deliveryFeeNgn)} />
               <Field label="Total" value={ngn(sale.totalNgn)} strong />
               <Field label="Payment" value={`${sale.paymentMethod} · ${sale.paymentStatus}`} />

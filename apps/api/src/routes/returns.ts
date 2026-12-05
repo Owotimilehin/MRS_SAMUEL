@@ -148,11 +148,27 @@ export function returnRoutes(db: DbClient) {
         }
       }
 
-      // Total refund
-      const refundAmount = body.items.reduce((sum, i) => {
+      // Total refund. A discounted order (track C) refunds what each bottle
+      // really cost: its unit price less its share of the discount, rounded
+      // down. Without a discount this is exactly the unit price, as before.
+      const paidForGoods = Math.max(0, order.subtotalNgn - order.discountNgn);
+      const unitRefund = (unitPriceNgn: number): number =>
+        order.discountNgn > 0 && order.subtotalNgn > 0
+          ? Math.floor((unitPriceNgn * paidForGoods) / order.subtotalNgn)
+          : unitPriceNgn;
+      let refundAmount = body.items.reduce((sum, i) => {
         const orig = itemMap.get(i.sale_order_item_id)!;
-        return sum + orig.unitPriceNgn * i.quantity_returned;
+        return sum + unitRefund(orig.unitPriceNgn) * i.quantity_returned;
       }, 0);
+      // A refund can never exceed what was paid for the goods, counting every
+      // earlier return on this order that was not cancelled.
+      const priorRows = await tx.execute<{ refunded: number }>(sql`
+        SELECT COALESCE(SUM(refund_amount_ngn), 0)::int AS refunded
+        FROM sale_return
+        WHERE original_sale_order_id = ${order.id} AND status <> 'cancelled'
+      `);
+      const alreadyRefunded = Number(priorRows[0]?.refunded ?? 0);
+      refundAmount = Math.max(0, Math.min(refundAmount, paidForGoods - alreadyRefunded));
 
       // Auto-approval decision
       const hasWasted = body.items.some((i) => i.disposition === "wasted");
@@ -192,7 +208,7 @@ export function returnRoutes(db: DbClient) {
           saleOrderItemId: inp.sale_order_item_id,
           productId: orig.productId,
           quantityReturned: inp.quantity_returned,
-          unitRefundNgn: orig.unitPriceNgn,
+          unitRefundNgn: unitRefund(orig.unitPriceNgn),
           disposition: inp.disposition,
           photoUrls: body.photo_urls,
         });

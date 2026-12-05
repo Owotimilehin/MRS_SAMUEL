@@ -16,9 +16,12 @@ import {
   shiftOpen,
   customer,
   deliveryOrder,
+  discountRule,
   type DbClient,
 } from "@ms/db";
 import { availableAtBranch, nextOrderNumber } from "@ms/domain";
+import { discountForGrantedRule } from "@ms/shared";
+import { toPricingRule } from "../lib/discounts.js";
 import { requireAuth, requireCapability, requireAnyCapability } from "../middleware/auth.js";
 import { requireBranchScope } from "../middleware/scope.js";
 import { writeAudit } from "../middleware/audit.js";
@@ -950,7 +953,21 @@ export function saleRoutes(db: DbClient) {
           });
           newSubtotal += lineTotalNgn;
         }
-        const newTotal = newSubtotal + o.deliveryFeeNgn;
+        // Discount (track C): the order keeps the rule it was granted, re-priced
+        // on the new lines; it drops to nothing when the lines fall below the
+        // rule's bottle count. An edit never grants a new rule.
+        let newDiscount = { discountNgn: 0, ruleId: null as string | null, label: null as string | null };
+        if (o.discountRuleId) {
+          const [granted] = await tx.select().from(discountRule).where(eq(discountRule.id, o.discountRuleId));
+          const off = granted
+            ? discountForGrantedRule(
+                toPricingRule(granted),
+                [...priced.values()].map((p) => ({ unitPriceNgn: p.unitPriceNgn, quantity: p.quantity })),
+              )
+            : 0;
+          if (off > 0) newDiscount = { discountNgn: off, ruleId: o.discountRuleId, label: o.discountLabel };
+        }
+        const newTotal = newSubtotal - newDiscount.discountNgn + o.deliveryFeeNgn;
 
         // Manual-reconcile gate. A paid order's "amount paid" is its current
         // totalNgn; if the recompute changes that, a human must acknowledge the
@@ -1071,7 +1088,14 @@ export function saleRoutes(db: DbClient) {
 
         const [u] = await tx
           .update(saleOrder)
-          .set({ subtotalNgn: newSubtotal, totalNgn: newTotal, updatedAt: new Date() })
+          .set({
+            subtotalNgn: newSubtotal,
+            discountNgn: newDiscount.discountNgn,
+            discountRuleId: newDiscount.ruleId,
+            discountLabel: newDiscount.label,
+            totalNgn: newTotal,
+            updatedAt: new Date(),
+          })
           .where(eq(saleOrder.id, id))
           .returning();
         if (!u) throw new BusinessError("internal_error", "update returned no rows", 500);
@@ -1095,6 +1119,7 @@ export function saleRoutes(db: DbClient) {
             lineTotalNgn: i.lineTotalNgn,
           })),
           subtotalNgn: result.order.subtotalNgn,
+          discountNgn: result.order.discountNgn,
           totalNgn: result.order.totalNgn,
           deltaNgn: result.delta,
           ...(body.reconciled ? { reconciled: true, reconcileNote: body.reconcileNote ?? null } : {}),
@@ -1356,9 +1381,15 @@ export function saleRoutes(db: DbClient) {
       })
       .from(saleOrderPackaging)
       .where(eq(saleOrderPackaging.saleOrderId, id));
+    // The rule the order's discount came from, so "Edit items" can preview how
+    // the discount changes (the server re-prices it the same way on save).
+    const [granted] = o.discountRuleId
+      ? await db.select().from(discountRule).where(eq(discountRule.id, o.discountRuleId))
+      : [];
     return c.json({
       data: {
         ...o,
+        discountRule: granted ? toPricingRule(granted) : null,
         items,
         packaging: packagingRows,
         customerName,

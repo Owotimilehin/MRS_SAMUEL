@@ -18,6 +18,7 @@ import { useCan, useAuthUser } from "../../lib/auth.js";
 import { buildReceiptFromOrder } from "../../lib/receipt-data.js";
 import { getReceiptStyle } from "../../lib/receipt-settings.js";
 import { fetchBranchInfo, printAndToast } from "../../lib/reprint.js";
+import type { DiscountRule } from "@ms/shared";
 import { toast } from "../../lib/toast.js";
 
 interface SaleItem {
@@ -63,6 +64,9 @@ interface Sale {
   subtotalNgn: number;
   deliveryFeeNgn: number;
   totalNgn: number;
+  discountNgn?: number;
+  discountLabel?: string | null;
+  discountRule?: DiscountRule | null;
   customerId: string | null;
   deliveryAddressFormatted?: string | null;
   notes: string | null;
@@ -424,6 +428,8 @@ export function BranchOnlineOrderDetailPage({
           lineTotalNgn: it.lineTotalNgn,
         })),
         subtotalNgn: data.subtotalNgn,
+        discountNgn: data.discountNgn ?? 0,
+        discountLabel: data.discountLabel ?? null,
         totalNgn: data.totalNgn,
       });
       await printAndToast(receipt);
@@ -531,6 +537,9 @@ export function BranchOnlineOrderDetailPage({
               subtotalNgn={data.subtotalNgn}
               deliveryFeeNgn={data.deliveryFeeNgn}
               totalNgn={data.totalNgn}
+              discountNgn={data.discountNgn ?? 0}
+              discountLabel={data.discountLabel ?? null}
+              discountRule={data.discountRule ?? null}
               productsById={products}
               canEdit={can("orders.manage")}
               onSaved={() => void loadOrder()}

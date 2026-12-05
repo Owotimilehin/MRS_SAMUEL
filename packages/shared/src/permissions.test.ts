@@ -200,6 +200,19 @@ describe("broadcasts.send (suite spec 14, Phase B)", () => {
   });
 });
 
+describe("discounts.manage (website updates Dec 2026, track C)", () => {
+  it("is owner only by default (it changes what customers pay)", () => {
+    expect(resolveCapabilities("owner")).toContain("discounts.manage");
+    for (const role of ["admin", "manager", "branch_staff"] as const) {
+      expect(ROLE_DEFAULTS[role]).not.toContain("discounts.manage");
+      expect(resolveCapabilities(role)).not.toContain("discounts.manage");
+    }
+  });
+  it("can be granted to a named person", () => {
+    expect(resolveCapabilities("admin", { granted: ["discounts.manage"], revoked: [] })).toContain("discounts.manage");
+  });
+});
+
 describe("expenses.branch_write (branch spending)", () => {
   it("is held by owner, manager and branch staff, not admin", () => {
     expect(resolveCapabilities("owner")).toContain("expenses.branch_write");

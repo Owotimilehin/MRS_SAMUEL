@@ -24,6 +24,15 @@ const base: ReceiptData = {
 };
 
 describe("renderReceiptHtml", () => {
+  it("prints the discount row only when the order has one", () => {
+    expect(renderReceiptHtml(base)).not.toContain("Bulk 5% off");
+    const html = renderReceiptHtml({ ...base, discountNgn: 275, discountLabel: "Bulk 5% off", totalNgn: 5225 });
+    expect(html).toContain("Bulk 5% off");
+    expect(html).toContain("-");
+    expect(html).toContain("275");
+    expect(html).toContain("5,225");
+  });
+
   it("renders an 80mm page with totals and items", () => {
     const html = renderReceiptHtml(base);
     expect(html).toContain("size: 80mm auto");

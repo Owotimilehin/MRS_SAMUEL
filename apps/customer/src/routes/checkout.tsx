@@ -8,7 +8,8 @@ import {
 import { SiteShell } from "@/components/SiteShell";
 import { RedirectingOverlay } from "@/components/RedirectingOverlay";
 import { useCart, formatNaira } from "@/lib/cart";
-import { fetchBranches, fetchCheckoutCart, requestQuote, placeOrder as placeOrderFn, logCheckoutAttempt } from "@/lib/api/server-fns";
+import { fetchBranches, fetchCheckoutCart, fetchDiscounts, requestQuote, placeOrder as placeOrderFn, logCheckoutAttempt } from "@/lib/api/server-fns";
+import { priceWebsiteCart } from "@/lib/discounts";
 import {
   CHECKOUT_POST_PATH,
   CART_ITEM_FIELD,
@@ -39,8 +40,8 @@ export const Route = createFileRoute("/checkout")({
   // branches, so the checkout SSRs a real form + summary instead of the
   // empty-basket screen — the button works before React hydrates.
   loader: async () => {
-    const [branches, cart] = await Promise.all([fetchBranches(), fetchCheckoutCart()]);
-    return { branches, cart };
+    const [branches, cart, discountRules] = await Promise.all([fetchBranches(), fetchCheckoutCart(), fetchDiscounts()]);
+    return { branches, cart, discountRules };
   },
   // `e` carries the outcome of a no-JS POST that bounced back (missing fields,
   // stock conflict, …) so the page can show why. A CODE only, never a message:
@@ -93,9 +94,14 @@ function formatDeliveryDate(dateStr: string): string {
 }
 
 function Page() {
-  const { branches, cart } = Route.useLoaderData();
+  const { branches, cart, discountRules } = Route.useLoaderData();
   const search = Route.useSearch();
   const { items, subtotal, clear } = useCart();
+  // Display only: the server prices the order again when it is placed.
+  const clientDiscount = priceWebsiteCart(
+    discountRules,
+    items.map((i) => ({ unitPriceNgn: i.unitPrice, quantity: i.qty })),
+  ).discountNgn;
   const gaItems = (): GaItem[] =>
     items.map((i) => ({ item_id: i.product.id, item_name: i.product.name, item_variant: i.size, price: i.unitPrice, quantity: i.qty }));
   // GA4 begin_checkout (SEO F5): once per visit to this page, once the basket is known.
@@ -105,7 +111,7 @@ function Page() {
     checkoutTracked.current = true;
     track("begin_checkout", {
       currency: CURRENCY,
-      value: subtotal,
+      value: subtotal - clientDiscount,
       items: gaItems(),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -247,7 +253,7 @@ function Page() {
   const selectedOption = options.find((o) => o.id === selectedId) ?? null;
   const deliveryFee =
     !LIVE_COURIER_QUOTES || outsideLagos ? 0 : (selectedOption?.fee_ngn ?? 0);
-  const total = subtotal + deliveryFee;
+  const total = subtotal - clientDiscount + deliveryFee;
 
   // --- placing the order ---
   const [placing, setPlacing] = useState(false);
@@ -273,7 +279,12 @@ function Page() {
   // cart after. Both derive from the same cookie so they match.
   const lines = hydrated ? clientLines : serverLines;
   const subtotalDisplay = hydrated ? subtotal : cart.subtotalNgn;
-  const totalDisplay = subtotalDisplay + deliveryFee;
+  // Priced from the same lines the summary shows, so the no-JS page agrees too.
+  const discountDisplay = priceWebsiteCart(
+    discountRules,
+    lines.map((l) => ({ unitPriceNgn: l.unitPrice, quantity: l.qty })),
+  );
+  const totalDisplay = subtotalDisplay - discountDisplay.discountNgn + deliveryFee;
   const postError = postErrorMessage(search.e);
   // Lines whose variant is no longer sellable were dropped when the server
   // rebuilt the basket. Say so — otherwise the basket just silently shrinks.
@@ -402,7 +413,7 @@ function Page() {
     logStage("pressed");
     // GA4 step 2 (details accepted, order being sent). Not on automatic retries.
     if (!retry) {
-      trackCheckoutStep("add_shipping_info", subtotal, gaItems(), {
+      trackCheckoutStep("add_shipping_info", subtotal - clientDiscount, gaItems(), {
         shipping_tier: normalizeState(form.state) === "Lagos" ? "lagos" : "outside_lagos",
       });
     }
@@ -722,6 +733,9 @@ function Page() {
               </div>
               <div className="mt-5 pt-5 border-t border-white/10 space-y-2 text-sm">
                 <Row label="Subtotal" value={formatNaira(subtotalDisplay)} />
+                {discountDisplay.applied && (
+                  <Row label={discountDisplay.applied.rule.name} value={`−${formatNaira(discountDisplay.discountNgn)}`} />
+                )}
                 <Row label="Delivery" value={!LIVE_COURIER_QUOTES || outsideLagos ? "₦0" : selectedOption ? formatNaira(deliveryFee) : "—"} />
                 <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between">
                   <span className="text-xs uppercase tracking-[0.2em] text-white/60">Total</span>

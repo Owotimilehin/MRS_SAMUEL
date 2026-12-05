@@ -41,6 +41,7 @@ export interface LastAdded {
   at: number;
   product: Product;
   size: Size;
+  unitPrice: number;
 }
 
 interface CartCtx {
@@ -141,7 +142,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
     // Adding keeps the customer on the page: the floating cart bubble confirms
     // it. The drawer opens only when they tap the cart.
-    setLastAdded({ at: Date.now(), product, size });
+    setLastAdded({ at: Date.now(), product, size, unitPrice });
   };
 
   const remove = (id: string) => setItems((p) => p.filter((i) => i.id !== id));

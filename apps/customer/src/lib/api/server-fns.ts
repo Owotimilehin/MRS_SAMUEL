@@ -11,7 +11,7 @@ import {
 } from "./mappers";
 import type {
   ApiProduct, ApiBranch, ApiBlogSummary, ApiBlogPost, ApiBundle,
-  ApiQuote, ApiPlacedOrder, ApiOrderTracking,
+  ApiQuote, ApiPlacedOrder, ApiOrderTracking, ApiDiscountRule,
 } from "./types";
 import type { CheckoutLogPayload } from "@/lib/checkout-log";
 import type { BannerConfig } from "@/lib/banner";
@@ -96,6 +96,18 @@ export const fetchBundles = createServerFn({ method: "GET" }).handler(async (): 
   return rows.map(toUiBundle);
 });
 
+
+// ---------- Discounts ----------
+// Live website discounts, for display. Empty on any failure or after 2.5s: a
+// missing discount line must never block the cart or checkout (the server
+// still prices the order with the real rules).
+export const fetchDiscounts = createServerFn({ method: "GET" }).handler(async (): Promise<ApiDiscountRule[]> => {
+  const timeout = new Promise<ApiDiscountRule[]>((resolve) => setTimeout(() => resolve([]), 2500));
+  const rules = apiFetch<ApiDiscountRule[]>("/v1/public/discounts")
+    .then((rows) => (Array.isArray(rows) ? rows : []))
+    .catch(() => [] as ApiDiscountRule[]);
+  return Promise.race([rules, timeout]);
+});
 
 // ---------- Banner ----------
 export const fetchBanner = createServerFn({ method: "GET" }).handler(async (): Promise<BannerConfig> => {

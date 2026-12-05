@@ -283,6 +283,12 @@ export function format(event: { eventType: string; payload: Record<string, unkno
       };
     case "sale.online_placed": {
       const scheduledWindow = lagosDeliveryWindow(event.payload["scheduled_delivery_at"]);
+      // Track C: say when the total is after a discount, so it matches the items.
+      const discountNgn = Number(event.payload["discount_ngn"] ?? 0);
+      const discountLine =
+        discountNgn > 0
+          ? `\n🏷️ ${String(event.payload["discount_label"] ?? "Discount")}: -₦${discountNgn.toLocaleString()}`
+          : "";
       return {
         chatIds: [owner],
         text:
@@ -290,6 +296,7 @@ export function format(event: { eventType: string; payload: Record<string, unkno
           `${p["order_number"]} · ₦${p["total_ngn"]}\n` +
           `${p["customer_name"]} · ${p["customer_phone"]}` +
           itemLines(event.payload) +
+          discountLine +
           (scheduledWindow ? `\n📅 Scheduled: *${scheduledWindow}*` : "") +
           `\nWaiting on payment.\n` +
           `👉 ${ADMIN_URL}/owner/orders/${p["sale_order_id"]}`,

@@ -4,9 +4,17 @@ import { Link } from "@tanstack/react-router";
 import { useCart, formatNaira } from "@/lib/cart";
 import { deliveryPromise } from "@/lib/availability-label";
 import { webpSrc } from "@/lib/media";
+import { nextTierMessage } from "@ms/shared";
+import { priceWebsiteCart } from "@/lib/discounts";
+import { useDiscountRules } from "@/hooks/useDiscountRules";
 
 export function CartDrawer() {
   const { items, open, setOpen, setQty, remove, subtotal } = useCart();
+  const rules = useDiscountRules();
+  const pricing = priceWebsiteCart(
+    rules,
+    items.map((i) => ({ unitPriceNgn: i.unitPrice, quantity: i.qty })),
+  );
   return (
     <AnimatePresence>
       {open && (
@@ -111,9 +119,26 @@ export function CartDrawer() {
             </div>
 
             <div className="border-t border-white/30 px-6 py-5 space-y-3">
+              {items.length > 0 && pricing.nextTier && (
+                <p className="rounded-full bg-white/60 px-4 py-2 text-center text-xs font-semibold" aria-live="polite">
+                  {nextTierMessage(pricing.nextTier)}
+                </p>
+              )}
+              {pricing.applied && (
+                <>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-semibold opacity-70">Subtotal</span>
+                    <span className="font-bold">{formatNaira(subtotal)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-semibold opacity-70">{pricing.applied.rule.name}</span>
+                    <span className="font-bold">−{formatNaira(pricing.discountNgn)}</span>
+                  </div>
+                </>
+              )}
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold opacity-70">Subtotal</span>
-                <span className="font-display text-2xl font-black">{formatNaira(subtotal)}</span>
+                <span className="text-sm font-semibold opacity-70">{pricing.applied ? "After discount" : "Subtotal"}</span>
+                <span className="font-display text-2xl font-black">{formatNaira(subtotal - pricing.discountNgn)}</span>
               </div>
               <Link
                 to="/checkout"

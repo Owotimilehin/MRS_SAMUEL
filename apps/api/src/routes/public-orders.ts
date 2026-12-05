@@ -139,6 +139,8 @@ function placedOrderBody(o: typeof saleOrder.$inferSelect, redirectUrl: string |
       id: o.id,
       order_number: o.orderNumber,
       total_ngn: o.totalNgn,
+      discount_ngn: o.discountNgn,
+      discount_label: o.discountLabel,
       // True when any line is out of stock at the branch or is a
       // preorder-only size. The customer checkout uses this to show a
       // gracious "made to order — we'll WhatsApp you" confirmation before
@@ -463,6 +465,7 @@ export function publicOrderRoutes(db: DbClient) {
         deliveryWindow: body.delivery_window ?? null,
         notes: body.notes ?? null,
         paymentProvider: activeProvider,
+        discountChannel: "online",
       }),
     );
 
@@ -635,6 +638,8 @@ export function publicOrderRoutes(db: DbClient) {
         payment_status: o.paymentStatus,
         total_ngn: o.totalNgn,
         subtotal_ngn: o.subtotalNgn,
+        discount_ngn: o.discountNgn,
+        discount_label: o.discountLabel,
         delivery_fee_ngn: o.deliveryFeeNgn,
         channel: o.channel,
         created_at: o.createdAt,

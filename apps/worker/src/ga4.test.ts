@@ -29,5 +29,11 @@ describe("buildPurchaseBody", () => {
     expect(a.client_id).toBe(fallbackClientId("MS-20261128-0042"));
     const ev = (a.events as { params: Record<string, unknown> }[])[0]!;
     expect(ev.params.session_id).toBeUndefined();
+    expect(ev.params.coupon).toBeUndefined();
+  });
+  it("names the discount as the coupon; value stays the discounted total", () => {
+    const b = buildPurchaseBody({ ...base, totalNgn: 10050, discountLabel: "Bulk 5% off", clientId: null, sessionId: null });
+    const ev = (b.events as { params: Record<string, unknown> }[])[0]!;
+    expect(ev.params).toMatchObject({ value: 10050, coupon: "Bulk 5% off" });
   });
 });

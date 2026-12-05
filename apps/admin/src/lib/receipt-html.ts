@@ -115,6 +115,7 @@ export function renderReceiptHtml(data: ReceiptData): string {
   ${items}
   <div class="hr"></div>
   ${row("Subtotal", money(data.subtotalNgn, true))}
+  ${data.discountNgn && data.discountNgn > 0 ? row(data.discountLabel || "Discount", `-${money(data.discountNgn, true)}`) : ""}
   ${totalsInner}
   <div class="hr"></div>
   <img class="qr" src="${QR_URL}" alt="" onerror="this.style.display='none'" />
