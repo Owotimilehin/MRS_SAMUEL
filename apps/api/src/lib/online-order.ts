@@ -31,6 +31,7 @@ import { availableVariantAtBranch, nextOrderNumber } from "@ms/domain";
 import { normalizeNigerianPhone, orderSchedule, scheduledIso, type DeliveryWindow } from "@ms/shared";
 import { BusinessError } from "./errors.js";
 import { resolveCustomer } from "./customers.js";
+import { orderDiscount } from "./discounts.js";
 import type { PaymentProvider } from "../payments/provider.js";
 
 export const LAGOS_OFFSET_MS = 3_600_000; // UTC+1, no DST
@@ -66,6 +67,11 @@ export interface PlaceOnlineOrderInput {
   deliveryWindow: DeliveryWindow | null;
   notes: string | null;
   paymentProvider: PaymentProvider;
+  /**
+   * Which discount rules may apply (track C): "online" for the storefront,
+   * "chat" for an order a staff member places from a WhatsApp cart.
+   */
+  discountChannel: "online" | "chat";
 }
 
 export async function placeOnlineOrder(
@@ -234,7 +240,14 @@ export async function placeOnlineOrder(
   }
   const scheduledDeliveryAt = new Date(scheduledIso(effectiveDate, chosenWindow));
 
-  const total = subtotal + input.deliveryFeeNgn;
+  // The one discount rule that applies (track C), decided here from the lines
+  // just priced; nothing from the caller is trusted for money.
+  const discount = await orderDiscount(
+    tx,
+    lines.map((l) => ({ unitPriceNgn: l.unit, quantity: l.quantity })),
+    input.discountChannel,
+  );
+  const total = subtotal - discount.discountNgn + input.deliveryFeeNgn;
   const orderNumber = await nextOrderNumber(tx);
   const [o] = await tx
     .insert(saleOrder)
@@ -246,6 +259,9 @@ export async function placeOnlineOrder(
       status: "confirmed",
       isPreorder: orderIsPreorder,
       subtotalNgn: subtotal,
+      discountNgn: discount.discountNgn,
+      discountRuleId: discount.ruleId,
+      discountLabel: discount.label,
       deliveryFeeNgn: input.deliveryFeeNgn,
       totalNgn: total,
       paymentMethod: "card",
@@ -313,6 +329,8 @@ export async function placeOnlineOrder(
       sale_order_id: o.id,
       order_number: o.orderNumber,
       total_ngn: total,
+      discount_ngn: discount.discountNgn,
+      discount_label: discount.label,
       customer_name: input.customer.name,
       customer_phone: normalizedPhone,
       scheduled_delivery_at: o.scheduledDeliveryAt

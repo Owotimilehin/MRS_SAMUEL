@@ -58,6 +58,7 @@ const ENTITY_NOUN: Record<string, string> = {
   business_expense: "Expense",
   packaging_material: "Packaging material",
   bundle: "Bundle",
+  discount_rule: "Discount",
   media_asset: "Image",
   production_run: "Production run",
   sale_order: "Sale",

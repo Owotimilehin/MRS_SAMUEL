@@ -59,6 +59,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { writeAudit } from "../middleware/audit.js";
 import { BusinessError } from "../lib/errors.js";
 import { placeOnlineOrder } from "../lib/online-order.js";
+import { activeDiscountRules } from "../lib/discounts.js";
 import { createCheckout, getActiveProvider } from "../payments/provider.js";
 import { logger } from "../logger.js";
 import { Sentry } from "../sentry.js";
@@ -179,16 +180,22 @@ export function chatOrderRoutes(db: DbClient) {
               payment_status: order.paymentStatus,
               total_ngn: order.totalNgn,
               delivery_fee_ngn: order.deliveryFeeNgn,
+              discount_ngn: order.discountNgn,
+              discount_label: order.discountLabel,
               is_preorder: order.isPreorder,
               admin_url: adminUrl(order.id),
             }
           : null,
       });
     }
+    // The rules the "Create order" dialog uses to show the discount before the
+    // click. Display only: placeOnlineOrder decides the money again.
+    const rules = (await activeDiscountRules(db)).filter((r) => r.appliesChat);
     return c.json({
       data,
       online_branch: branch ? { id: branch.id, name: branch.name } : null,
       default_address: cust?.address ?? null,
+      discount_rules: rules,
     });
   });
 
@@ -305,6 +312,8 @@ export function chatOrderRoutes(db: DbClient) {
       deliveryFeeNgn: a.order.deliveryFeeNgn,
       branchName: a.branchName,
       totalNgn: a.order.totalNgn,
+      discountNgn: a.order.discountNgn,
+      discountLabel: a.order.discountLabel,
     });
     const cfg = metaConfigFromEnv();
     const userId = c.get("inboxViewer").userId;
@@ -425,6 +434,7 @@ export function chatOrderRoutes(db: DbClient) {
         deliveryWindow: null,
         notes: ["Ordered in WhatsApp chat", body.notes].filter(Boolean).join(". "),
         paymentProvider: provider,
+        discountChannel: "chat",
       });
       // The customer's saved address is filled only when it is empty; never overwritten.
       if (address) {
@@ -466,6 +476,7 @@ export function chatOrderRoutes(db: DbClient) {
         conversation_id: conv.id,
         order_number: placed.order.orderNumber,
         total_ngn: placed.order.totalNgn,
+        discount_ngn: placed.order.discountNgn,
         fulfilment: body.fulfilment,
         delivery_fee_ngn: placed.order.deliveryFeeNgn,
         is_preorder: placed.order.isPreorder,

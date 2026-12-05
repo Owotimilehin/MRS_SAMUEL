@@ -5,6 +5,13 @@ import { requireAuth, requireCapability } from "../middleware/auth.js";
 import { toCsv } from "../lib/csv.js";
 import { allocateFifo, type CostLayer } from "../lib/packaging-cost.js";
 
+/**
+ * A line's revenue net of the order's discount (track C): the line total less
+ * its share of discount_ngn, pro rata by line total. Needs `i` = sale_order_item
+ * and `o` = sale_order. With no discount it is exactly line_total_ngn.
+ */
+const NET_LINE_REVENUE = sql`(i.line_total_ngn - COALESCE(ROUND(i.line_total_ngn::numeric * o.discount_ngn / NULLIF(o.subtotal_ngn, 0)), 0))`;
+
 export function reportRoutes(db: DbClient) {
   const r = new Hono();
   r.use("*", requireAuth(), requireCapability("reports.view"));
@@ -72,7 +79,7 @@ export function reportRoutes(db: DbClient) {
     }>(sql`
       SELECT i.product_id, p.name AS product_name,
              SUM(i.quantity)::int AS quantity,
-             SUM(i.line_total_ngn)::int AS revenue_ngn
+             SUM(${NET_LINE_REVENUE})::int AS revenue_ngn
       FROM sale_order_item i
       JOIN sale_order o ON o.id = i.sale_order_id
       JOIN product p ON p.id = i.product_id
@@ -708,7 +715,7 @@ export function reportRoutes(db: DbClient) {
     }>(sql`
       SELECT pv.size_ml AS size_ml, p.category AS category,
              SUM(i.quantity)::int AS units,
-             SUM(i.line_total_ngn)::int AS revenue_ngn
+             SUM(${NET_LINE_REVENUE})::int AS revenue_ngn
       FROM sale_order_item i
       JOIN sale_order o ON o.id = i.sale_order_id
       JOIN product_variant pv ON pv.id = i.variant_id
@@ -754,13 +761,17 @@ export function reportRoutes(db: DbClient) {
     const productSales = revenueBySize.reduce((s, e) => s + e.revenue_ngn, 0);
 
     // ── delivery fees collected on the day's counted orders (reconciliation) ──
-    const delivRow = await db.execute<{ fees: number }>(sql`
-      SELECT COALESCE(SUM(delivery_fee_ngn), 0)::int AS fees
+    const delivRow = await db.execute<{ fees: number; discounts: number }>(sql`
+      SELECT COALESCE(SUM(delivery_fee_ngn), 0)::int AS fees,
+             COALESCE(SUM(discount_ngn), 0)::int AS discounts
       FROM sale_order
       WHERE status IN ('paid','handed_over','out_for_delivery','delivered')
         AND created_at_local::date BETWEEN ${from}::date AND ${to}::date
     `);
     const deliveryFees = Number(delivRow[0]?.fees ?? 0);
+    // Discounts given on the counted orders (track C). Informational: product
+    // sales above are already net of them.
+    const discounts = Number(delivRow[0]?.discounts ?? 0);
 
     const netRevenue = revenue - refunds;
     // Part of order totals not explained by product line items + delivery fees
@@ -781,6 +792,7 @@ export function reportRoutes(db: DbClient) {
         net_revenue_ngn: netRevenue,
         product_sales_ngn: productSales,
         delivery_fees_ngn: deliveryFees,
+        discounts_ngn: discounts,
         other_adjustments_ngn: otherAdjustments,
         packaging_cost_ngn: packagingCost,
         packaging_cost_bottles_ngn: bottlesCost,

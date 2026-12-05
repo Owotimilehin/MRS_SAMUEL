@@ -224,7 +224,7 @@ export async function attributeOrders(db: DbClient, windowDays: number, now: Dat
   const nowIso = now.toISOString();
   const rows = await db.execute<{ id: string }>(sql`
     insert into ad_order_attribution (sale_order_id, touch_id, rule, order_at, value_ngn, capi_status)
-    select o.id, t.id, ${rule}, o.created_at, o.subtotal_ngn, 'none'
+    select o.id, t.id, ${rule}, o.created_at, o.subtotal_ngn - o.discount_ngn, 'none'
     from sale_order o
     join lateral (
       select t.id
