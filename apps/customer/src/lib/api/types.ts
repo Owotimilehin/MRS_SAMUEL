@@ -112,6 +112,20 @@ export interface ApiPlacedOrder {
 }
 
 
+/** A live website discount (GET /v1/public/discounts). Display only: the server prices the order. */
+export interface ApiDiscountRule {
+  id: string;
+  name: string;
+  kind: "percent" | "amount" | "free_bottle";
+  min_bottles: number;
+  percent_off: number | null;
+  amount_off_ngn: number | null;
+  free_bottles: number | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string;
+}
+
 export interface ApiOrderItem {
   name: string;
   size_ml: number | null;
@@ -126,6 +140,10 @@ export interface ApiOrderTracking {
   payment_status: string;
   total_ngn: number;
   subtotal_ngn: number;
+  /** Taken off the order by a discount rule; 0 when none applied. */
+  discount_ngn?: number;
+  /** The rule's name, shown next to the discount. */
+  discount_label?: string | null;
   delivery_fee_ngn: number;
   channel: string;
   created_at: string;

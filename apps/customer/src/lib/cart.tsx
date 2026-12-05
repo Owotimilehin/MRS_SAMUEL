@@ -45,6 +45,16 @@ interface CartCtx {
   subtotal: number;
   count: number;
   hasPreorder: boolean;
+  /** The juice most recently added with `add` (for the discount pop-up). */
+  lastAdded: LastAdded | null;
+}
+
+export interface LastAdded {
+  product: Product;
+  size: Size;
+  unitPrice: number;
+  /** Changes on every add, so the same juice added twice is two events. */
+  at: number;
 }
 
 const Ctx = createContext<CartCtx | null>(null);
@@ -131,6 +141,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setOpen(true);
   };
 
+  // Note what was just added, without changing `add` itself.
+  const [lastAdded, setLastAdded] = useState<LastAdded | null>(null);
+  const addAndNote = (product: Product, size: Size) => {
+    add(product, size);
+    if (product.variantIds[size]) {
+      setLastAdded({ product, size, unitPrice: product.prices[size], at: Date.now() });
+    }
+  };
+
   const remove = (id: string) => setItems((p) => p.filter((i) => i.id !== id));
   const setQty = (id: string, qty: number) =>
     setItems((p) =>
@@ -147,7 +166,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const hasPreorder = items.some((i) => i.preorder);
 
   return (
-    <Ctx.Provider value={{ items, add, remove, setQty, clear, open, setOpen, subtotal, count, hasPreorder }}>
+    <Ctx.Provider value={{ items, add: addAndNote, remove, setQty, clear, open, setOpen, subtotal, count, hasPreorder, lastAdded }}>
       {children}
     </Ctx.Provider>
   );

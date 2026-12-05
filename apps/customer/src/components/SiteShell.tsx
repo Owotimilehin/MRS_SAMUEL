@@ -5,6 +5,7 @@ import { AnimatedBackground } from "@/components/AnimatedBackground";
 import { Nav } from "@/components/Nav";
 import { CartDrawer } from "@/components/CartDrawer";
 import { FloatingCart } from "@/components/FloatingCart";
+import { UpsellPopup } from "@/components/UpsellPopup";
 import logoWhite from "@/assets/logo-white.webp";
 import { STOCKISTS } from "@/lib/stockists";
 import { IMG_SIZE } from "@/lib/media";
@@ -25,6 +26,7 @@ export function SiteShell({ children, topBar }: { children: ReactNode; topBar?: 
       <Footer />
       <CartDrawer />
       <FloatingCart />
+      <UpsellPopup />
     </>
   );
 }

@@ -29,9 +29,13 @@ export function OrderSummaryCard({
   deliveryFeeNgn,
   totalNgn,
   scheduledDeliveryAt,
+  discountNgn = 0,
+  discountLabel,
 }: {
   items: ApiOrderItem[];
   subtotalNgn: number;
+  discountNgn?: number;
+  discountLabel?: string | null;
   deliveryFeeNgn: number;
   totalNgn: number;
   scheduledDeliveryAt?: string | null;
@@ -59,6 +63,12 @@ export function OrderSummaryCard({
           <span>Subtotal</span>
           <span>{formatNaira(subtotalNgn)}</span>
         </div>
+        {discountNgn > 0 && (
+          <div className="flex justify-between text-[color:var(--brand)]/70">
+            <span>{discountLabel || "Discount"}</span>
+            <span>−{formatNaira(discountNgn)}</span>
+          </div>
+        )}
         <div className="flex justify-between text-[color:var(--brand)]/70">
           <span>Delivery</span>
           <span>{deliveryFeeNgn === 0 ? "₦0" : formatNaira(deliveryFeeNgn)}</span>

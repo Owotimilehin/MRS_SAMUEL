@@ -231,6 +231,8 @@ function OrderPage() {
             <OrderSummaryCard
               items={order.items}
               subtotalNgn={order.subtotal_ngn}
+              discountNgn={order.discount_ngn ?? 0}
+              discountLabel={order.discount_label ?? null}
               deliveryFeeNgn={order.delivery_fee_ngn}
               totalNgn={order.total_ngn}
               scheduledDeliveryAt={order.scheduled_delivery_at}
