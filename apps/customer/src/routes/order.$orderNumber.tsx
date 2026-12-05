@@ -11,6 +11,8 @@ import { OrderTimeline } from "@/components/OrderTimeline";
 import { RiderCard } from "@/components/RiderCard";
 import { OrderSummaryCard } from "@/components/OrderSummaryCard";
 import { PaymentHoldBanner } from "@/components/PaymentHoldBanner";
+import { PreorderRequestPanel } from "@/components/PreorderRequestPanel";
+import { requestHeading, requestPageState } from "@/lib/preorder-request";
 
 export const Route = createFileRoute("/order/$orderNumber")({
   // Private order status: keep it out of search results.
@@ -115,6 +117,8 @@ function OrderPage() {
   }, [order?.payment_status, order?.total_ngn, orderNumber]);
 
   const journey = order ? deriveJourney(order) : null;
+  // A pre-order request (track D) has its own page states until it is paid.
+  const request = order ? requestPageState(order) : null;
 
   return (
     <SiteShell>
@@ -170,20 +174,27 @@ function OrderPage() {
           <div className="mt-3 space-y-5">
             <div aria-live="polite">
               <h1 className="font-display text-4xl text-[color:var(--brand)]">
-                {journey.special === "cancelled"
-                  ? "Order cancelled"
-                  : journey.special === "reconcile"
-                    ? "Confirming your payment"
-                    : journey.special === "payment_hold"
-                      ? "Almost there"
-                      : journey.currentStep.label === "Delivered"
-                        ? "Delivered 🎉"
-                        : journey.currentStep.label}
+                {request
+                  ? requestHeading(request)
+                  : journey.special === "cancelled"
+                    ? "Order cancelled"
+                    : journey.special === "reconcile"
+                      ? "Confirming your payment"
+                      : journey.special === "payment_hold"
+                        ? "Almost there"
+                        : journey.currentStep.label === "Delivered"
+                          ? "Delivered 🎉"
+                          : journey.currentStep.label}
               </h1>
-              <p className="mt-1 text-sm text-[color:var(--brand)]/70">{journey.methodLabel}</p>
+              {request ? (
+                <p className="mt-1 text-sm text-[color:var(--brand)]/70">Pre-order request</p>
+              ) : (
+                <p className="mt-1 text-sm text-[color:var(--brand)]/70">{journey.methodLabel}</p>
+              )}
               <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-[color:var(--brand)]/70">
                 <div>
-                  Ordered <span className="font-semibold">{fmtDate(order.created_at)}</span>
+                  {request ? "Requested" : "Ordered"}{" "}
+                  <span className="font-semibold">{fmtDate(order.created_at)}</span>
                 </div>
                 {order.delivery_state && (
                   <div>
@@ -199,7 +210,9 @@ function OrderPage() {
               </dl>
             </div>
 
-            {journey.special === "payment_hold" && (
+            {request && <PreorderRequestPanel order={order} state={request} phone={phone} />}
+
+            {!request && journey.special === "payment_hold" && (
               <PaymentHoldBanner
                 order={order}
                 phone={phone}
@@ -212,15 +225,16 @@ function OrderPage() {
               </div>
             )}
 
-            {journey.special === "none" && (
+            {!request && journey.special === "none" && (
               <div className="rounded-2xl bg-white ring-1 ring-black/5 p-6">
                 <OrderTimeline steps={journey.steps} />
               </div>
             )}
 
-            {journey.track === "live" && order.delivery && journey.special === "none" && (
-              <RiderCard delivery={order.delivery} />
-            )}
+            {!request &&
+              journey.track === "live" &&
+              order.delivery &&
+              journey.special === "none" && <RiderCard delivery={order.delivery} />}
 
             <OrderSummaryCard
               items={order.items}

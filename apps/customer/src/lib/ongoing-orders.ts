@@ -1,4 +1,5 @@
 import { deriveJourney, type TrackingOrderLike } from "./order-journey";
+import { requestHeading, requestPageState, type RequestTrackingLike } from "./preorder-request";
 import type { ApiOrderTracking } from "./api/types";
 
 /**
@@ -93,13 +94,17 @@ export function isStale(entry: OngoingEntry, now: number): boolean {
   return now - t > STALE_MS;
 }
 
-/** Unpaid + not cancelled → the pill offers "Resume payment". */
-export function isAwaitingPayment(o: { status: string; payment_status: string }): boolean {
+/** Unpaid + not cancelled → the pill offers "Resume payment". A pre-order
+ *  request still waiting for our reply has nothing to pay yet (track D). */
+export function isAwaitingPayment(o: RequestTrackingLike): boolean {
+  if (requestPageState(o) === "waiting") return false;
   return o.payment_status !== "paid" && o.status !== "cancelled";
 }
 
 /** Short label for the pill, reusing the shared journey derivation. */
-export function statusLabel(o: TrackingOrderLike): string {
+export function statusLabel(o: TrackingOrderLike & RequestTrackingLike): string {
+  const request = requestPageState(o);
+  if (request) return requestHeading(request);
   return deriveJourney(o).currentStep.label;
 }
 

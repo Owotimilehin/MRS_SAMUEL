@@ -28,6 +28,7 @@ const NO_BREADCRUMB: Record<string, string> = {
   "index.tsx": "home page",
   "ig.tsx": "noindex link hub",
   "checkout.tsx": "checkout utility",
+  "pre-order.tsx": "pre-order request form (noindex, like checkout)",
   "order.$orderNumber.tsx": "private order status",
   "__root.tsx": "root layout",
 };
