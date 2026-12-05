@@ -99,6 +99,7 @@ function Footer() {
               <li><Link to="/stockists" className="hover:text-white">Stockists</Link></li>
             )}
             <li><Link to="/blog" className="hover:text-white">Blog</Link></li>
+            <li><Link to="/pre-order" className="hover:text-white">Request a Pre-order</Link></li>
             <li><Link to="/track" className="hover:text-white">Track Order</Link></li>
           </ul>
         </div>

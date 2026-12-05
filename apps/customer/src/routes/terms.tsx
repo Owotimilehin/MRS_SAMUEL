@@ -30,7 +30,7 @@ const sections: PolicySection[] = [
     ],
     bullets: [
       "Bottle sizes and prices are shown on each product page and may change over time.",
-      "If a flavour or size is sold out, you can send a pre-order request. Nothing is charged until we accept it and confirm the date.",
+      "If a flavour or size is sold out or out of season, you can send a pre-order request. Nothing is charged until we accept it and confirm the date.",
       "Availability depends on the fruit we can source fresh that day, so a flavour may sell out or pause without notice.",
     ],
   },
