@@ -6,7 +6,7 @@
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShoppingBag } from "lucide-react";
-import { formatNaira } from "@ms/shared";
+import { formatNaira, type DiscountRule } from "@ms/shared";
 import { ConfirmModal } from "../ConfirmModal.js";
 import { ApiError } from "../../lib/api.js";
 import { inboxApi, inboxKeys } from "../../lib/inbox-api.js";
@@ -46,6 +46,7 @@ export function ChatOrders({ conversationId, can }: { conversationId: string; ca
           order={row}
           branchName={q.data?.online_branch?.name ?? null}
           defaultAddress={q.data?.default_address ?? null}
+          discountRules={q.data?.discount_rules ?? []}
           can={can}
           onChanged={() => {
             refresh();
@@ -62,12 +63,14 @@ function ChatOrderCard({
   order,
   branchName,
   defaultAddress,
+  discountRules,
   can,
   onChanged,
 }: {
   order: ChatOrder;
   branchName: string | null;
   defaultAddress: string | null;
+  discountRules: DiscountRule[];
   can: (cap: string) => boolean;
   onChanged: () => void;
 }): JSX.Element {
@@ -190,6 +193,11 @@ function ChatOrderCard({
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span className={`pill pill--${chip.tone}`}>{chip.text}</span>
             <span style={{ fontWeight: 700 }}>{formatNaira(order.order.total_ngn)}</span>
+            {(order.order.discount_ngn ?? 0) > 0 && (
+              <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+                incl. {order.order.discount_label ?? "discount"} −{formatNaira(order.order.discount_ngn ?? 0)}
+              </span>
+            )}
           </div>
           {order.problem && <div className="ibx-cart__note ibx-cart__note--bad">{order.problem}</div>}
           <div className="ibx-cart__actions">
@@ -210,6 +218,7 @@ function ChatOrderCard({
           order={order}
           branchName={branchName}
           defaultAddress={defaultAddress}
+          discountRules={discountRules}
           onClose={() => setPlacing(false)}
           onPlaced={() => {
             setPlacing(false);

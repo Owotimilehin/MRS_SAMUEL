@@ -74,6 +74,7 @@ const UsersPage = lazyNamed(() => import("./routes/owner/users.js"), "UsersPage"
 const AuditLogPage = lazyNamed(() => import("./routes/owner/audit-log.js"), "AuditLogPage");
 const BlogPage = lazyNamed(() => import("./routes/owner/blog.js"), "BlogPage");
 const BundlesPage = lazyNamed(() => import("./routes/owner/bundles.js"), "BundlesPage");
+const DiscountsPage = lazyNamed(() => import("./routes/owner/discounts.js"), "DiscountsPage");
 const LeadsPage = lazyNamed(() => import("./routes/owner/leads.js"), "LeadsPage");
 const OrdersPage = lazyNamed(() => import("./routes/owner/orders.js"), "OrdersPage");
 const PreordersPage = lazyNamed(() => import("./routes/owner/preorders.js"), "PreordersPage");
@@ -489,6 +490,11 @@ const bundlesRoute = createRoute({
   path: "/owner/bundles",
   component: () => guarded(<L><BundlesPage /></L>),
 });
+const discountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/owner/discounts",
+  component: () => guarded(<L><DiscountsPage /></L>),
+});
 const leadsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/owner/leads",
@@ -742,6 +748,7 @@ const routeTree = rootRoute.addChildren([
   auditLogRoute,
   blogRoute,
   bundlesRoute,
+  discountsRoute,
   leadsRoute,
   ownerClosesRoute,
   checkoutLogRoute,

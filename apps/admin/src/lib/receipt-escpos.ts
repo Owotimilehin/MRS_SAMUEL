@@ -64,6 +64,9 @@ export function composeReceipt(
 
   // --- Totals ---
   p.row("Subtotal", money(data.subtotalNgn, true));
+  if (data.discountNgn && data.discountNgn > 0) {
+    p.row(data.discountLabel || "Discount", `-${money(data.discountNgn, true)}`);
+  }
   p.bold(true);
   if (data.kind === "return") {
     p.row("REFUND", money(data.refundNgn ?? data.totalNgn));
