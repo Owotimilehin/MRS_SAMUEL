@@ -5,7 +5,7 @@
  * time; nothing here ever changes a `customer` row.
  */
 import { sql, type SQL } from "drizzle-orm";
-import type { DbClient, DbExecutor } from "@ms/db";
+import { liveSaleOrderSql, type DbClient, type DbExecutor } from "@ms/db";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BATCH = 500;
@@ -45,7 +45,7 @@ export async function refreshContactSummary(db: DbExecutor, customerIds: string[
       SELECT count(*)::int AS n, sum(so.total_ngn)::bigint AS spent, min(so.created_at_local) AS first_at, max(so.created_at_local) AS last_at,
         (array_agg(so.delivery_address_formatted ORDER BY so.created_at_local DESC) FILTER (WHERE nullif(btrim(so.delivery_address_formatted), '') IS NOT NULL))[1] AS last_address
       FROM sale_order so
-      WHERE so.status NOT IN ('cancelled','failed')
+      WHERE so.status NOT IN ('cancelled','failed') AND ${liveSaleOrderSql("so")}
         AND (so.customer_id = c.id OR so.customer_id IN (SELECT a.customer_id FROM contact_alias a WHERE a.into_customer_id = c.id))
     ) o ON true
     LEFT JOIN LATERAL (

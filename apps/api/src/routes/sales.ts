@@ -18,6 +18,7 @@ import {
   deliveryOrder,
   discountRule,
   type DbClient,
+  liveSaleOrder,
 } from "@ms/db";
 import { availableAtBranch, nextOrderNumber } from "@ms/domain";
 import { discountForGrantedRule } from "@ms/shared";
@@ -1203,6 +1204,11 @@ export function saleRoutes(db: DbClient) {
       if (["handed_over", "delivered", "cancelled", "failed"].includes(o.status)) {
         throw new BusinessError("conflict", `cannot cancel from ${o.status}`, 409);
       }
+      // A request still waiting for a decision is declined, not cancelled, so
+      // the customer is told and the request is closed properly (track D).
+      if (o.isPreorderRequest && o.preorderRequestStatus === "requested") {
+        throw new BusinessError("conflict", "This is a pre-order request. Decline it on the Pre-order requests screen.", 409);
+      }
       const wasPaid = o.status === "paid";
 
       // Compensating ledger if already paid
@@ -1288,7 +1294,9 @@ export function saleRoutes(db: DbClient) {
     const rows = await db
       .select()
       .from(saleOrder)
-      .where(searchFilter ? and(eq(saleOrder.branchId, branchId), searchFilter) : eq(saleOrder.branchId, branchId))
+      // A pre-order request that staff have not accepted is not a sale (track D):
+      // it lives on the Pre-order requests screen only.
+      .where(and(eq(saleOrder.branchId, branchId), liveSaleOrder(), searchFilter))
       .orderBy(desc(saleOrder.createdAtLocal))
       .limit(200);
     // Attach customer name + phone so the Orders / Sales lists can show who

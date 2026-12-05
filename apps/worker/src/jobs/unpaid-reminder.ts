@@ -21,11 +21,19 @@ import {
  */
 const REMINDER_AFTER_MIN = 15;
 
+/**
+ * Accepted pre-order requests (track D) have no stock hold: they must be paid
+ * by preorder_pay_by (48h after staff accept). They get one reminder once that
+ * deadline is this close.
+ */
+const REQUEST_REMIND_BEFORE_MS = 12 * 60 * 60_000;
+
 export async function queuePaymentReminders(db: DbClient): Promise<number> {
   const cutoff = new Date(Date.now() - REMINDER_AFTER_MIN * 60_000);
   const now = new Date();
 
-  // Candidate orders: confirmed, online, older than cutoff, with a live reservation.
+  // Candidate orders: confirmed, online, older than cutoff, with a live
+  // reservation. Pre-order request rows are left to the pay-by pass below.
   const candidates = await db
     .select({
       id: saleOrder.id,
@@ -39,20 +47,49 @@ export async function queuePaymentReminders(db: DbClient): Promise<number> {
         eq(saleOrder.status, "confirmed"),
         eq(saleOrder.channel, "online"),
         lt(saleOrder.createdAt, cutoff),
+        eq(saleOrder.isPreorderRequest, false),
       ),
     )
     .limit(100);
 
-  if (candidates.length === 0) return 0;
+  // Accepted pre-order requests still unpaid, inside the last hours before pay-by.
+  const requests = await db
+    .select({
+      id: saleOrder.id,
+      orderNumber: saleOrder.orderNumber,
+      customerId: saleOrder.customerId,
+      totalNgn: saleOrder.totalNgn,
+      payBy: saleOrder.preorderPayBy,
+    })
+    .from(saleOrder)
+    .where(
+      and(
+        eq(saleOrder.status, "confirmed"),
+        eq(saleOrder.channel, "online"),
+        eq(saleOrder.isPreorderRequest, true),
+        eq(saleOrder.preorderRequestStatus, "accepted"),
+        gt(saleOrder.preorderPayBy, now),
+        lt(saleOrder.preorderPayBy, new Date(now.getTime() + REQUEST_REMIND_BEFORE_MS)),
+      ),
+    )
+    .limit(100);
+
+  const all = [
+    ...candidates.map((o) => ({ ...o, payBy: null as Date | null, isRequest: false })),
+    ...requests.map((o) => ({ ...o, isRequest: true })),
+  ];
+  if (all.length === 0) return 0;
 
   let queued = 0;
-  for (const o of candidates) {
-    // Live reservation check.
-    const liveResv = await db
-      .select({ n: sql<number>`COUNT(*)::int` })
-      .from(stockReservation)
-      .where(and(eq(stockReservation.saleOrderId, o.id), gt(stockReservation.expiresAt, now)));
-    if (Number(liveResv[0]?.n ?? 0) === 0) continue;
+  for (const o of all) {
+    // Live reservation check (ordinary orders only: a request holds no stock).
+    if (!o.isRequest) {
+      const liveResv = await db
+        .select({ n: sql<number>`COUNT(*)::int` })
+        .from(stockReservation)
+        .where(and(eq(stockReservation.saleOrderId, o.id), gt(stockReservation.expiresAt, now)));
+      if (Number(liveResv[0]?.n ?? 0) === 0) continue;
+    }
 
     // Already-reminded check — outbox event with this id + type already present?
     const already = await db.execute<{ n: number }>(sql`
@@ -84,6 +121,9 @@ export async function queuePaymentReminders(db: DbClient): Promise<number> {
         customer_email: email,
         customer_name: name,
         total_ngn: o.totalNgn,
+        ...(o.isRequest
+          ? { kind: "preorder_request", pay_by: o.payBy ? o.payBy.toISOString() : null }
+          : {}),
       },
     });
     queued++;

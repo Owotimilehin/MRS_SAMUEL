@@ -58,6 +58,7 @@ export function onlineOrdersQueueRoutes(db: DbClient) {
         deliveryState: saleOrder.deliveryState,
         scheduledDeliveryAt: saleOrder.scheduledDeliveryAt,
         isPreorder: saleOrder.isPreorder,
+        isPreorderRequest: saleOrder.isPreorderRequest,
         producedAt: saleOrder.producedAt,
         customerId: saleOrder.customerId,
         customerName: customer.name,
@@ -117,6 +118,9 @@ export function onlineOrdersQueueRoutes(db: DbClient) {
         delivery_state: o.deliveryState ?? null,
         scheduled_delivery_at: o.scheduledDeliveryAt ?? null,
         is_preorder: o.isPreorder,
+        // An accepted pre-order request (track D): staff agreed to make or
+        // source it, unlike a website order the factory already covers.
+        is_preorder_request: o.isPreorderRequest,
         produced_at: o.producedAt ? (o.producedAt as Date).toISOString() : null,
         stage,
         is_delivery: isDelivery,

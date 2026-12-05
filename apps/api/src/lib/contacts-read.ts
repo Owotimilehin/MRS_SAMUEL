@@ -23,6 +23,7 @@ import {
   inboxPhoneNumber,
   type DbClient,
   type DbExecutor,
+  liveSaleOrderSql,
 } from "@ms/db";
 import { contactFilterSql, conversationScope, loadViewer, refreshContactSummary } from "@ms/domain";
 import {
@@ -351,7 +352,7 @@ export async function contactDetail(
       nullif(btrim(c.default_address), '') AS saved_address,
       (SELECT so.delivery_address_formatted FROM sale_order so
         WHERE (so.customer_id = c.id OR so.customer_id IN (SELECT a.customer_id FROM contact_alias a WHERE a.into_customer_id = c.id))
-          AND so.status NOT IN ('cancelled','failed') AND nullif(btrim(so.delivery_address_formatted), '') IS NOT NULL
+          AND so.status NOT IN ('cancelled','failed') AND ${liveSaleOrderSql("so")} AND nullif(btrim(so.delivery_address_formatted), '') IS NOT NULL
         ORDER BY so.created_at_local DESC LIMIT 1) AS last_delivery_address
     FROM contact_summary s JOIN customer c ON c.id = s.customer_id WHERE s.customer_id = ${id}::uuid
   `)) as unknown as {
@@ -366,7 +367,8 @@ export async function contactDetail(
   const recent = (await db.execute(sql`
     SELECT so.id, so.order_number, ${iso(sql`so.created_at_local`)} AS created_at, so.total_ngn, so.status::text AS status, so.channel::text AS channel
     FROM sale_order so
-    WHERE so.customer_id = ${id}::uuid OR so.customer_id IN (SELECT a.customer_id FROM contact_alias a WHERE a.into_customer_id = ${id}::uuid)
+    WHERE (so.customer_id = ${id}::uuid OR so.customer_id IN (SELECT a.customer_id FROM contact_alias a WHERE a.into_customer_id = ${id}::uuid))
+      AND ${liveSaleOrderSql("so")}
     ORDER BY so.created_at_local DESC LIMIT 5
   `)) as unknown as { id: string; order_number: string; created_at: string; total_ngn: number; status: string; channel: string }[];
 
