@@ -13,13 +13,47 @@ import type { Hono } from "hono";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, "../../../../packages/db/migrations");
 
+/**
+ * Where the test database comes from. Normally a throwaway Postgres container
+ * (needs Docker). On a machine without Docker, set ITEST_PG_URL to a local
+ * Postgres server's admin URL (e.g. postgres://me@localhost:5432/postgres) and
+ * each suite gets its own freshly created database on that server instead,
+ * dropped again on container.stop(). CI never sets it, so CI is unchanged.
+ */
+async function startTestPostgres(): Promise<{ container: StartedPostgreSqlContainer; url: string }> {
+  const adminUrl = process.env.ITEST_PG_URL;
+  if (!adminUrl) {
+    const container = await new PostgreSqlContainer("postgres:16-alpine").start();
+    return { container, url: container.getConnectionUri() };
+  }
+  assertNonProdDb(adminUrl);
+  const name = `itest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
+  await admin.unsafe(`CREATE DATABASE "${name}"`);
+  await admin.end();
+  const u = new URL(adminUrl);
+  u.pathname = `/${name}`;
+  const url = u.toString();
+  const local = {
+    getConnectionUri: () => url,
+    stop: async () => {
+      const a = postgres(adminUrl, { max: 1, onnotice: () => {} });
+      try {
+        await a.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      } finally {
+        await a.end();
+      }
+    },
+  };
+  return { container: local as unknown as StartedPostgreSqlContainer, url };
+}
+
 export async function setupTestDb(): Promise<{
   container: StartedPostgreSqlContainer;
   url: string;
   db: ReturnType<typeof createDbClient>;
 }> {
-  const container = await new PostgreSqlContainer("postgres:16-alpine").start();
-  const url = container.getConnectionUri();
+  const { container, url } = await startTestPostgres();
   assertNonProdDb(url);
   const sql = postgres(url, { max: 1 });
   await migrate(drizzle(sql), { migrationsFolder });
