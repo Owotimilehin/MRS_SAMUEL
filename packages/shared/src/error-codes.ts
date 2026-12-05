@@ -21,6 +21,11 @@ export const ErrorCode = {
   // A checkout was re-sent for an order that is no longer awaiting payment
   // (paid, cancelled or expired). The customer must start a new order.
   OrderClosed: "order_closed",
+  // An online order asked for more of a size than the shop and the factories
+  // have (details.lines lists each short line). Nothing was saved.
+  OutOfStock: "out_of_stock",
+  // An online order included a seasonal juice that is out of season.
+  OutOfSeason: "out_of_season",
   Internal: "internal_error",
   ServiceUnavailable: "service_unavailable"
 } as const;
