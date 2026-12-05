@@ -128,6 +128,10 @@ export const CAPABILITIES = [
   // and change broadcast settings (suite spec 14, Phase B). It messages many customers at once.
   // Deliberately NOT in ADMIN_CAPS/MANAGER_CAPS. Grantable per-user via overrides.
   "broadcasts.send",
+  // Owner-only by default: create, change and switch on/off discount rules (website
+  // updates Dec 2026, track C). They change what customers pay. Deliberately NOT in
+  // ADMIN_CAPS/MANAGER_CAPS. Grantable per-user via overrides.
+  "discounts.manage",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 

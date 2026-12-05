@@ -84,13 +84,20 @@ export function paymentMessageBody(o: {
   deliveryFeeNgn: number;
   branchName: string | null;
   totalNgn: number;
+  /** The order's discount (track C). Omitted or 0: no discount line. */
+  discountNgn?: number;
+  discountLabel?: string | null;
 }): string {
   const how =
     o.fulfilment === "delivery"
       ? `Delivery: ${formatNaira(o.deliveryFeeNgn)}`
       : `Pickup at ${o.branchName?.trim() || "our shop"}`;
+  const discount =
+    o.discountNgn && o.discountNgn > 0
+      ? `${o.discountLabel?.trim() || "Discount"}: -${formatNaira(o.discountNgn)}\n`
+      : "";
   return (
-    `Your order ${o.orderNumber} is ready.\n${cartLinesText(o.lines)}\n${how}\nTotal: ${formatNaira(o.totalNgn)}\n\n` +
+    `Your order ${o.orderNumber} is ready.\n${cartLinesText(o.lines)}\n${discount}${how}\nTotal: ${formatNaira(o.totalNgn)}\n\n` +
     "Tap Pay now to pay safely with OPay. The link works for 30 minutes. If it stops working, tell us and we will send a new one."
   );
 }
