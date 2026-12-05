@@ -92,52 +92,65 @@ export interface PlaceOnlineOrderInput {
   discountChannel: "online" | "chat";
 }
 
-export async function placeOnlineOrder(
+/** A priced order line: the shop's own price for the size, never the caller's. */
+export interface PricedOrderLine {
+  productId: string;
+  variantId: string;
+  priceId: string;
+  quantity: number;
+  unit: number;
+  sizeMl: number;
+  name: string;
+  outOfSeason: boolean;
+  /** The juice and the size are both switched on and not deleted (only pre-order requests check this). */
+  active: boolean;
+}
+
+/**
+ * Who the order is for. A caller that already knows the customer (a WhatsApp
+ * chat order) gives customerId and a usable phone; otherwise the phone is
+ * normalized and the customer resolved by it, so a returning customer (matched
+ * on the normalized phone) reuses their row and online + counter orders roll
+ * up together. Shared by placeOnlineOrder and pre-order requests.
+ */
+export async function resolveOrderCustomer(
   tx: Tx,
-  input: PlaceOnlineOrderInput,
-): Promise<{ order: typeof saleOrder.$inferSelect; customerEmail: string | null }> {
-  let normalizedPhone: string | null;
-  let customerId: string | null;
+  input: { customerId?: string; customer: { name: string; phone: string; email: string | null; address: string | null } },
+): Promise<{ customerId: string; normalizedPhone: string }> {
   if (input.customerId !== undefined) {
-    // An order placed for a customer we already know (a WhatsApp chat order):
-    // the caller has resolved who it is and gives a usable phone number.
-    normalizedPhone = input.customer.phone;
-    customerId = input.customerId;
-  } else {
-    normalizedPhone = normalizeNigerianPhone(input.customer.phone);
-    if (!normalizedPhone) {
-      throw new BusinessError(
-        "validation_failed",
-        "phone must be a valid Nigerian number",
-        422,
-      );
-    }
-    // Same identity rule as the POS: a returning customer (matched on the
-    // normalized phone) reuses their existing row so online + counter orders
-    // roll up together.
-    customerId = await resolveCustomer(tx, {
-      name: input.customer.name,
-      phone: normalizedPhone,
-      email: input.customer.email,
-      defaultAddress: input.customer.address,
-      source: "online",
-    });
-    if (!customerId) throw new BusinessError("internal_error", "customer resolve failed", 500);
+    return { customerId: input.customerId, normalizedPhone: input.customer.phone };
   }
+  const normalizedPhone = normalizeNigerianPhone(input.customer.phone);
+  if (!normalizedPhone) {
+    throw new BusinessError(
+      "validation_failed",
+      "phone must be a valid Nigerian number",
+      422,
+    );
+  }
+  const customerId = await resolveCustomer(tx, {
+    name: input.customer.name,
+    phone: normalizedPhone,
+    email: input.customer.email,
+    defaultAddress: input.customer.address,
+    source: "online",
+  });
+  if (!customerId) throw new BusinessError("internal_error", "customer resolve failed", 500);
+  return { customerId, normalizedPhone };
+}
 
+/**
+ * Resolve each requested line to a concrete size and price it from
+ * product_price. Checks nothing about stock or season: the caller decides.
+ */
+export async function priceOrderLines(
+  tx: Tx,
+  items: PlaceOnlineOrderInput["items"],
+): Promise<{ lines: PricedOrderLine[]; subtotal: number }> {
   let subtotal = 0;
-  const lines: {
-    productId: string;
-    variantId: string;
-    priceId: string;
-    quantity: number;
-    unit: number;
-    sizeMl: number;
-    name: string;
-    outOfSeason: boolean;
-  }[] = [];
+  const lines: PricedOrderLine[] = [];
 
-  for (const it of input.items) {
+  for (const it of items) {
     // Resolve to a concrete variant: prefer the explicit variant_id, else
     // the smallest can for the given product_id (legacy callers).
     // The cart-derived path always carries variant_id, so product_id may
@@ -146,6 +159,7 @@ export async function placeOnlineOrder(
     let variantId: string | undefined = itAny.variant_id;
     let productId: string;
     let sizeMl: number;
+    let variantActive: boolean;
     if (variantId) {
       const [v] = await tx
         .select()
@@ -156,6 +170,7 @@ export async function placeOnlineOrder(
       }
       productId = v.productId;
       sizeMl = v.sizeMl;
+      variantActive = v.isActive;
       // If a caller sends both, the supplied product_id must match the variant's parent.
       if (itAny.product_id && itAny.product_id !== v.productId) {
         throw new BusinessError(
@@ -179,6 +194,7 @@ export async function placeOnlineOrder(
       }
       variantId = v.id;
       sizeMl = v.sizeMl;
+      variantActive = v.isActive;
     }
 
     const [p] = await tx
@@ -191,7 +207,13 @@ export async function placeOnlineOrder(
       throw new BusinessError("not_found", `no price for variant ${variantId}`, 404);
     }
     const [prod] = await tx
-      .select({ name: product.name, isSeasonal: product.isSeasonal, inSeason: product.inSeason })
+      .select({
+        name: product.name,
+        isSeasonal: product.isSeasonal,
+        inSeason: product.inSeason,
+        isActive: product.isActive,
+        deletedAt: product.deletedAt,
+      })
       .from(product)
       .where(eq(product.id, productId));
     lines.push({
@@ -203,9 +225,20 @@ export async function placeOnlineOrder(
       sizeMl,
       name: prod?.name ?? "Juice",
       outOfSeason: prod ? isOutOfSeason(prod) : false,
+      active: !!prod && prod.isActive && prod.deletedAt == null && variantActive,
     });
     subtotal += p.priceNgn * it.quantity;
   }
+
+  return { lines, subtotal };
+}
+
+export async function placeOnlineOrder(
+  tx: Tx,
+  input: PlaceOnlineOrderInput,
+): Promise<{ order: typeof saleOrder.$inferSelect; customerEmail: string | null }> {
+  const { customerId, normalizedPhone } = await resolveOrderCustomer(tx, input);
+  const { lines, subtotal } = await priceOrderLines(tx, input.items);
 
   // Seasonal Blends: an out-of-season juice cannot be ordered at all.
   const outOfSeason = lines.filter((l) => l.outOfSeason);
