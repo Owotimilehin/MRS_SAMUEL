@@ -22,8 +22,8 @@ export function PaymentHoldBanner({
   // Why "Complete payment" did not open the payment page, in plain words.
   const [resumeError, setResumeError] = useState<string | null>(null);
 
-  // Preorders carry no reservation; the hold concept ("bottles held") doesn't
-  // apply, but they still need to pay — so show a resume button without a timer.
+  // Factory-backed (is_preorder) orders hold no shop stock, so there is no
+  // hold timer, but they still need to pay: show a resume button without one.
   const hasTimer = !order.is_preorder && !!order.reservation_expires_at;
 
   if (hasTimer && expired) {

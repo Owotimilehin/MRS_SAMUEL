@@ -66,7 +66,10 @@ export function deriveJourney(o: TrackingOrderLike): Journey {
 
   const mid = midStep(track);
   const otw = otwStep(track);
-  const midLabel = o.is_preorder && mid.key !== "scheduled" ? "In production 🥤" : mid.label;
+  // An is_preorder order is now one the shop fills with bottles from the
+  // factory (December 2026 stock rule). The customer was sold it as in stock,
+  // so its journey reads like any other order.
+  const midLabel = mid.label;
 
   const raw: Array<{ key: string; label: string; done: boolean; at?: string }> = [
     { key: "placed", label: "Placed", done: true, at: o.created_at },

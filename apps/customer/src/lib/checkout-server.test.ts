@@ -65,6 +65,29 @@ describe("handleCheckoutPost (no-JS checkout)", () => {
     expect(res?.headers.get("location")).toBe("/checkout?e=closed");
   });
 
+  it.each([
+    ["out_of_stock", "stock"],
+    ["out_of_season", "season"],
+  ])("a %s refusal bounces back with the '%s' message code", async (apiCode, pageCode) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).endsWith("/v1/public/orders")
+          ? new Response(JSON.stringify({ error: { code: apiCode, message: "no", details: { lines: [] } } }), {
+              status: 409,
+              headers: { "content-type": "application/json" },
+            })
+          : new Response(JSON.stringify({ data: null }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+      ),
+    );
+    const res = await handleCheckoutPost(submit());
+    expect(res?.status).toBe(303);
+    expect(res?.headers.get("location")).toBe(`/checkout?e=${pageCode}`);
+  });
+
   it("redirects to OPay's payment page when the API returns one", async () => {
     stubApi("https://cashier.example.test/pay/abc");
     const res = await handleCheckoutPost(submit());

@@ -56,22 +56,32 @@ describe("resolveCart", () => {
     expect(cart.itemCount).toBe(5);
   });
 
-  it("flags a line as preorder when qty exceeds available stock", () => {
+  // No automatic pre-order any more: a line the website cannot cover blocks checkout.
+  it("flags a line as unavailable when qty exceeds available stock", () => {
     const cart = resolveCart([{ variantId: "v-650", qty: 9 }], [product()]);
-    expect(cart.lines[0].preorder).toBe(true);
-    expect(cart.hasPreorder).toBe(true);
+    expect(cart.lines[0].unavailable).toBe(true);
+    expect(cart.hasUnavailable).toBe(true);
   });
 
-  it("does not flag preorder when stock covers the quantity", () => {
+  it("does not flag a line when stock covers the quantity", () => {
     const cart = resolveCart([{ variantId: "v-650", qty: 5 }], [product()]);
-    expect(cart.lines[0].preorder).toBe(false);
-    expect(cart.hasPreorder).toBe(false);
+    expect(cart.lines[0].unavailable).toBe(false);
+    expect(cart.hasUnavailable).toBe(false);
   });
 
-  it("treats a zero-stock variant as a preorder line rather than dropping it", () => {
+  it("keeps a sold-out line (so the customer sees it) but flags it unavailable", () => {
     const cart = resolveCart([{ variantId: "v-330", qty: 1 }], [product()]);
     expect(cart.lines).toHaveLength(1);
-    expect(cart.lines[0].preorder).toBe(true);
+    expect(cart.lines[0].unavailable).toBe(true);
+  });
+
+  it("flags every line of an out-of-season juice, whatever the count says", () => {
+    const cart = resolveCart(
+      [{ variantId: "v-650", qty: 1 }],
+      [product({ is_seasonal: true, in_season: false })],
+    );
+    expect(cart.lines[0]).toMatchObject({ available: 0, unavailable: true });
+    expect(cart.hasUnavailable).toBe(true);
   });
 
   it("drops variants that are no longer in the catalog and reports them", () => {
@@ -91,7 +101,7 @@ describe("resolveCart", () => {
     const cart = resolveCart([], [product()]);
     expect(cart.lines).toEqual([]);
     expect(cart.subtotalNgn).toBe(0);
-    expect(cart.hasPreorder).toBe(false);
+    expect(cart.hasUnavailable).toBe(false);
   });
 
   it("ignores a price sent in the cookie — catalog price always wins", () => {

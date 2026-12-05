@@ -192,17 +192,11 @@ function OrderPage() {
                 )}
                 {order.scheduled_delivery_at && (
                   <div>
-                    {order.is_preorder ? "Ready" : "Arriving"}{" "}
+                    Arriving{" "}
                     <span className="font-semibold">{fmtDate(order.scheduled_delivery_at)}</span>
                   </div>
                 )}
               </dl>
-              {order.is_preorder && !order.scheduled_delivery_at && journey.special === "none" && (
-                <p className="mt-2 text-xs text-[color:var(--brand)]/60">
-                  This is a preorder — we're making your bottles fresh and will message you on
-                  WhatsApp as soon as they're ready.
-                </p>
-              )}
             </div>
 
             {journey.special === "payment_hold" && (

@@ -6,9 +6,10 @@ import type { Size } from "@/lib/visuals";
 import { getFruitFor } from "@/lib/visuals";
 import { useCart, formatNaira, quickAddSize } from "@/lib/cart";
 import { deliveryPromise } from "@/lib/availability-label";
+import { isOutOfSeason, preorderRequestHref, sizeAvailable } from "@/lib/stock-rule";
 import { IMG_SIZE, webpSrc } from "@/lib/media";
 
-/** Real branch count inside the size selector (promise lives below the selector). */
+/** What the website can sell of a size, inside the size selector. */
 function StockLabel({ available }: { available: number }) {
   return (
     <span
@@ -16,7 +17,7 @@ function StockLabel({ available }: { available: number }) {
         available > 0 ? "text-[color:var(--brand)]/70" : "text-[color:var(--brand-orange)]"
       }`}
     >
-      {available} in stock
+      {available > 0 ? `${available} in stock` : "Sold out"}
     </span>
   );
 }
@@ -146,7 +147,7 @@ export function ProductDetail({ product, onClose }: Props) {
                 <div className="grid grid-cols-2 gap-3">
                   {sizes.map((s) => {
                     const active = size === s;
-                    const sizeAvailable = product.availableBySize[s] ?? 0;
+                    const available = sizeAvailable(product, s);
                     return (
                       <button
                         key={s}
@@ -162,30 +163,59 @@ export function ProductDetail({ product, onClose }: Props) {
                         <div className="font-display text-xl font-semibold">
                           {formatNaira(product.prices[s])}
                         </div>
-                        <StockLabel available={sizeAvailable} />
+                        {!isOutOfSeason(product) && <StockLabel available={available} />}
                       </button>
                     );
                   })}
                 </div>
-                {(product.availableBySize[size] ?? 0) <= 0 && (
-                  <p className="mt-2 text-xs font-medium text-[color:var(--brand-orange)]">
-                    {deliveryPromise(size, 0)} — choose your delivery time at checkout.
+                {sizeAvailable(product, size) > 0 && (
+                  <p className="mt-2 text-xs font-medium text-[color:var(--brand)]/70">
+                    {deliveryPromise(size)} — choose your delivery time at checkout.
                   </p>
                 )}
               </div>
 
-              <motion.button
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => {
-                  add(product, size);
-                  onClose();
-                }}
-                className="mt-7 w-full rounded-full py-3.5 font-semibold text-[15px] text-white shadow-lg"
-                style={{ background: product.palette.accent }}
-              >
-                Add to Cart — {formatNaira(product.prices[size])}
-              </motion.button>
+              {isOutOfSeason(product) ? (
+                <div className="mt-7">
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full rounded-full py-3.5 font-semibold text-[15px] bg-black/10 text-[color:var(--brand)]/60 cursor-not-allowed"
+                  >
+                    Out of season
+                  </button>
+                  <p className="mt-2 text-center text-xs text-[color:var(--brand)]/70">Back when the fruit is.</p>
+                </div>
+              ) : sizeAvailable(product, size) > 0 ? (
+                <motion.button
+                  whileHover={{ scale: 1.01 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => {
+                    add(product, size);
+                    onClose();
+                  }}
+                  className="mt-7 w-full rounded-full py-3.5 font-semibold text-[15px] text-white shadow-lg"
+                  style={{ background: product.palette.accent }}
+                >
+                  Add to Cart — {formatNaira(product.prices[size])}
+                </motion.button>
+              ) : (
+                <div className="mt-7">
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full rounded-full py-3.5 font-semibold text-[15px] bg-black/10 text-[color:var(--brand)]/60 cursor-not-allowed"
+                  >
+                    Sold out
+                  </button>
+                  <a
+                    href={preorderRequestHref(product.id)}
+                    className="mt-2 block text-center text-sm font-semibold underline underline-offset-4 text-[color:var(--brand)] hover:text-[color:var(--brand-orange)]"
+                  >
+                    Request a pre-order
+                  </a>
+                </div>
+              )}
             </div>
           </motion.div>
         </motion.div>
