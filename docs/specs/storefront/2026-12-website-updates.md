@@ -49,6 +49,9 @@ Never `ALTER TYPE ... ADD VALUE` on an existing enum in these migrations.
   users can focus and activate it.
 - The newsletter heading "Get 10% Off Your First Order" is replaced. No
   discount was ever attached to it.
+- A tap on "add" when every bottle left is already in the cart shows a short
+  "Only N left, all in your cart" note beside the bubble instead of doing
+  nothing.
 
 ## Track B: stock rule and Seasonal Blends
 
@@ -138,7 +141,8 @@ delivery_fee_ngn`.
 - Exactly one rule applies: the eligible rule with the largest discount (ties:
   higher `min_bottles`, then older rule). No stacking.
 - `nextTier`: the not-yet-eligible rule with the smallest `min_bottles` above
-  the current bottle count, with `bottlesNeeded`.
+  the current bottle count, with `bottlesNeeded`. A rule that would save no
+  more than the discount already on the cart is never offered.
 
 ### Behaviour
 
@@ -200,3 +204,36 @@ It is its own route, separate from checkout.
   (existing pay-again session endpoint) or "We could not do this one". Once
   paid it is the normal order page with tracking.
 - Once paid, the order sits in the existing pre-order fulfilment queue.
+
+### As built (differences from the plan above)
+
+- Two more columns: `preorder_wanted_date` (the day the customer asked for)
+  and `preorder_accept_note` (a note from staff shown to the customer).
+- Line prices are fixed when the customer asks; only the discount is worked out
+  again when staff accept. Delivery fee on a request is ₦0, as for scheduled
+  website orders. Accepting is not blocked by stock.
+- The wanted date must be from tomorrow to 92 days ahead (Lagos).
+- Decline also takes a notify method (default `manual`). A declined request has
+  `cancel_reason = 'preorder_declined'`.
+- Staff choose the time of day when they accept (`delivery_window`: morning,
+  afternoon or evening; no Sunday mornings). The customer sees it on the order
+  page and in the message.
+- **Pay-by.** 48 hours after staff accept, or 6pm (Lagos) the day before
+  delivery when that is sooner, and never less than 3 hours (`preorderPayBy`).
+- **Stock hold.** An accepted request counts as `committed` in the stock rule
+  only from the day before its delivery date (Lagos). Before that it holds
+  nothing back, so a pre-order for next week cannot make a juice read "sold
+  out" while bottles are on the shelf. Factory-backed website orders are
+  unchanged: they are committed from the moment they are placed.
+- Readers use `liveSaleOrder()` / `liveSaleOrderSql(alias)` from `@ms/db` to
+  skip requests that are not accepted.
+- An accepted, unpaid request gets one reminder when under 12 hours are left.
+
+## Going live
+
+- Migrations `0091`, `0092`, `0093` deploy together, in that order.
+- Tropical Mango and Nourish Blend were retired on the live site earlier
+  (`scripts/retire-flavours.sql`) and `/juices/tropical-mango` redirects to
+  `/juices`. `0091` flags Tropical Mango as seasonal, but a retired juice stays
+  hidden. Only Guava Punch will show under Seasonal Blends until the owner
+  decides whether Tropical Mango comes back.
