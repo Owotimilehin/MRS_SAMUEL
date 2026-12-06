@@ -34,7 +34,7 @@ function readSavedPos(): { x: number; y: number } | null {
  * summary is already on the page.
  */
 export function FloatingCart() {
-  const { count, subtotal, setOpen, open, lastAdded } = useCart();
+  const { count, subtotal, setOpen, open, lastAdded, stockLimitHit } = useCart();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const visible = count > 0 && !open && pathname !== "/checkout";
 
@@ -80,32 +80,64 @@ export function FloatingCart() {
     };
   }, [visible, keepOnScreen]);
 
-  // "Added" note beside the bubble, on whichever side has room.
+  // Short note beside the bubble, on whichever side has room: "Added", or why
+  // a tap on "add" did nothing (no more bottles left).
   const [confirm, setConfirm] = useState<{
     at: number;
-    name: string;
+    /** What the note says. */
+    text: string;
+    /** The same, as a full sentence for screen readers. */
+    spoken: string;
+    added: boolean;
     side: "left" | "right";
   } | null>(null);
+  const showNote = useCallback(
+    (note: { at: number; text: string; spoken: string; added: boolean }) => {
+      const r = bubbleRef.current?.getBoundingClientRect();
+      const centre = r ? r.left + r.width / 2 : Number.POSITIVE_INFINITY;
+      const side = centre < window.innerWidth / 2 ? "right" : "left";
+      setConfirm({ ...note, side });
+      // Clears only its own note, so an older timer never cuts a newer note short.
+      const t = window.setTimeout(
+        () => setConfirm((c) => (c?.at === note.at ? null : c)),
+        CONFIRM_MS,
+      );
+      return () => window.clearTimeout(t);
+    },
+    [],
+  );
   const addedAt = lastAdded?.at;
   useEffect(() => {
     if (!lastAdded) return;
-    const r = bubbleRef.current?.getBoundingClientRect();
-    const centre = r ? r.left + r.width / 2 : Number.POSITIVE_INFINITY;
-    const side = centre < window.innerWidth / 2 ? "right" : "left";
-    setConfirm({ at: lastAdded.at, name: `${lastAdded.product.name} ${lastAdded.size}`, side });
-    const t = window.setTimeout(() => setConfirm(null), CONFIRM_MS);
-    return () => window.clearTimeout(t);
+    const name = `${lastAdded.product.name} ${lastAdded.size}`;
+    return showNote({
+      at: lastAdded.at,
+      text: `Added · ${name}`,
+      spoken: `Added ${name} to your cart.`,
+      added: true,
+    });
     // Keyed on the add's timestamp: the same juice added twice confirms twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addedAt]);
+  const limitAt = stockLimitHit?.at;
+  useEffect(() => {
+    if (!stockLimitHit) return;
+    const n = stockLimitHit.available;
+    const name = `${stockLimitHit.product.name} ${stockLimitHit.size}`;
+    return showNote({
+      at: stockLimitHit.at,
+      text: n === 1 ? "Only 1 left, already in your cart" : `Only ${n} left, all in your cart`,
+      spoken: `No more ${name} left. ${n === 1 ? "The last bottle is" : `All ${n} bottles are`} already in your cart.`,
+      added: false,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [limitAt]);
 
   return (
     <>
       {/* Screen readers hear the add even though nothing takes focus. */}
       <div role="status" aria-live="polite" className="sr-only">
-        {confirm
-          ? `Added ${confirm.name} to your cart. ${count} item${count === 1 ? "" : "s"} in cart.`
-          : ""}
+        {confirm ? `${confirm.spoken} ${count} item${count === 1 ? "" : "s"} in cart.` : ""}
       </div>
       {/* The area the bubble may be dragged within. */}
       <div ref={boundsRef} aria-hidden className="pointer-events-none fixed inset-3 z-40" />
@@ -172,8 +204,10 @@ export function FloatingCart() {
                     confirm.side === "left" ? "right-full mr-2" : "left-full ml-2"
                   }`}
                 >
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-orange)]" />
-                  <span className="truncate">Added · {confirm.name}</span>
+                  {confirm.added && (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-orange)]" />
+                  )}
+                  <span className="truncate">{confirm.text}</span>
                 </motion.span>
               )}
             </AnimatePresence>

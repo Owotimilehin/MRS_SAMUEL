@@ -186,6 +186,16 @@ describe("nextTier", () => {
   it("is null when every rule is already reached", () => {
     expect(nextTier([rule({ minBottles: 3 })], CART, "online", NOW)).toBeNull();
   });
+  it("never offers a rule that saves no more than the discount already on the cart", () => {
+    const have10 = rule({ minBottles: 3, percentOff: 10 });
+    const worse = rule({ minBottles: 6, percentOff: 5 });
+    const better = rule({ minBottles: 8, percentOff: 15 });
+    expect(nextTier([have10, worse], CART, "online", NOW)).toBeNull();
+    // It skips the worse rule and offers the one that really saves more.
+    const t = nextTier([have10, worse, better], CART, "online", NOW);
+    expect(t?.rule.id).toBe(better.id);
+    expect(t?.bottlesNeeded).toBe(5);
+  });
   it("an empty cart is minBottles away", () => {
     expect(nextTier([rule({ minBottles: 2 })], [], "online", NOW)?.bottlesNeeded).toBe(2);
   });

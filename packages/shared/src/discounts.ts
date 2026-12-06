@@ -175,7 +175,8 @@ export function bestDiscount(
 /**
  * The next rule the customer could reach: among live rules for the channel
  * that need more bottles than the cart has, the one with the smallest
- * min_bottles (ties: the older rule).
+ * min_bottles (ties: the older rule). A rule that would save no more than the
+ * discount the cart already has is never offered.
  */
 export function nextTier(
   rules: readonly DiscountRule[],
@@ -184,10 +185,14 @@ export function nextTier(
   now: Date,
 ): NextTier | null {
   const bottles = cartBottles(lines);
+  // A further rule is only worth offering if it beats what the cart already
+  // gets. (Measured on today's cart: more bottles never make a rule give less.)
+  const current = bestDiscount(rules, lines, channel, now)?.discountNgn ?? 0;
   let next: DiscountRule | null = null;
   for (const rule of rules) {
     if (!isRuleLive(rule, channel, now)) continue;
     if (rule.minBottles <= bottles) continue;
+    if (current > 0 && ruleDiscountNgn(rule, lines) <= current) continue;
     if (
       !next ||
       rule.minBottles < next.minBottles ||

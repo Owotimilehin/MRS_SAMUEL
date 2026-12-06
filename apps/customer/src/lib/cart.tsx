@@ -43,6 +43,15 @@ export interface LastAdded {
   unitPrice: number;
 }
 
+/** A tap on "add" that could not add: every bottle we can sell is already in
+ *  the cart. `at` changes each time so listeners can key an effect on it. */
+export interface StockLimitHit {
+  at: number;
+  product: Product;
+  size: Size;
+  available: number;
+}
+
 interface CartCtx {
   items: CartItem[];
   add: (product: Product, size: Size) => void;
@@ -52,6 +61,8 @@ interface CartCtx {
   open: boolean;
   setOpen: (v: boolean) => void;
   lastAdded: LastAdded | null;
+  /** The most recent add that was stopped because no more bottles are left. */
+  stockLimitHit: StockLimitHit | null;
   subtotal: number;
   count: number;
   /** Some line is sold out, out of season or over what is left: checkout is blocked. */
@@ -67,6 +78,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [open, setOpen] = useState(false);
   const [lastAdded, setLastAdded] = useState<LastAdded | null>(null);
+  const [stockLimitHit, setStockLimitHit] = useState<StockLimitHit | null>(null);
   // False until the localStorage load below has run, so the persist effect
   // cannot write an empty basket over a saved one on first render.
   const loadedRef = useRef(false);
@@ -130,7 +142,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const unitPrice = product.prices[size];
     // Never more than the website can sell (sold out / out of season = 0).
     const inCart = items.find((i) => i.id === id)?.qty ?? 0;
-    if (inCart + 1 > sizeAvailable(product, size)) return;
+    const available = sizeAvailable(product, size);
+    if (inCart + 1 > available) {
+      // Say why nothing happened (a sold-out size has no add button at all).
+      if (inCart > 0) setStockLimitHit({ at: Date.now(), product, size, available });
+      return;
+    }
     setItems((prev) => {
       const exist = prev.find((i) => i.id === id);
       if (exist) {
@@ -142,7 +159,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     track("add_to_cart", {
       currency: CURRENCY,
       value: unitPrice,
-      items: [{ item_id: product.id, item_name: product.name, item_variant: size, price: unitPrice, quantity: 1 }],
+      items: [
+        {
+          item_id: product.id,
+          item_name: product.name,
+          item_variant: size,
+          price: unitPrice,
+          quantity: 1,
+        },
+      ],
     });
     // Adding keeps the customer on the page: the floating cart bubble confirms
     // it. The drawer opens only when they tap the cart.
@@ -163,7 +188,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const clear = () => setItems([]);
   const refreshProducts = (products: Product[]) => {
     const byId = new Map(products.map((p) => [p.productId, p]));
-    setItems((prev) => prev.map((i) => ({ ...i, product: byId.get(i.product.productId) ?? i.product })));
+    setItems((prev) =>
+      prev.map((i) => ({ ...i, product: byId.get(i.product.productId) ?? i.product })),
+    );
   };
 
   const subtotal = items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
@@ -181,6 +208,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         open,
         setOpen,
         lastAdded,
+        stockLimitHit,
         subtotal,
         count,
         hasUnavailable,
