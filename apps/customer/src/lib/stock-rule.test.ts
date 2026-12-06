@@ -1,6 +1,7 @@
 // apps/customer/src/lib/stock-rule.test.ts
 import { describe, it, expect } from "vitest";
 import {
+  inSeasonNow,
   isOutOfSeason,
   sizeAvailable,
   isSoldOut,
@@ -22,6 +23,17 @@ describe("isOutOfSeason", () => {
     expect(isOutOfSeason({ isSeasonal: true, inSeason: false })).toBe(true);
     expect(isOutOfSeason({ isSeasonal: true, inSeason: true })).toBe(false);
     expect(isOutOfSeason({ isSeasonal: false, inSeason: false })).toBe(false);
+  });
+});
+
+describe("inSeasonNow", () => {
+  it("drops only juices that are out of season, keeping the order", () => {
+    const list = [
+      { id: "a", isSeasonal: false, inSeason: true },
+      { id: "b", isSeasonal: true, inSeason: false },
+      { id: "c", isSeasonal: true, inSeason: true },
+    ];
+    expect(inSeasonNow(list).map((p) => p.id)).toEqual(["a", "c"]);
   });
 });
 

@@ -17,6 +17,17 @@ export function isOutOfSeason(p: Pick<Product, "isSeasonal" | "inSeason">): bool
   return p.isSeasonal && !p.inSeason;
 }
 
+/**
+ * Juices to show where we are selling, not listing: the home page, "you might
+ * also like" and the delivery-area pages. Out-of-season juices stay on the
+ * juices page (Seasonal Blends) and on their own page, nowhere else.
+ */
+export function inSeasonNow<T extends Pick<Product, "isSeasonal" | "inSeason">>(
+  products: readonly T[],
+): T[] {
+  return products.filter((p) => !isOutOfSeason(p));
+}
+
 /** How many of a size can be put in the cart. 0 when not sold, sold out or out of season. */
 export function sizeAvailable(p: StockFields, size: Size): number {
   if (!p.variantIds[size] || isOutOfSeason(p)) return 0;

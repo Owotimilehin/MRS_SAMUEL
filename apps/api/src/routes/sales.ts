@@ -900,6 +900,15 @@ export function saleRoutes(db: DbClient) {
         if (!["online", "phone"].includes(o.channel)) {
           throw new BusinessError("conflict", `not an online order: ${o.channel}`, 409);
         }
+        // A pre-order request staff have not accepted is not an order yet
+        // (track D): what the customer asked for is left as they sent it.
+        if (o.isPreorderRequest && o.preorderRequestStatus !== "accepted") {
+          throw new BusinessError(
+            "conflict",
+            "This is a pre-order request that has not been accepted. Accept or decline it on the Pre-order requests screen.",
+            409,
+          );
+        }
         if (UNEDITABLE_ITEM_STATUSES.has(o.status)) {
           throw new BusinessError("conflict", `cannot edit items on a ${o.status} order`, 409);
         }

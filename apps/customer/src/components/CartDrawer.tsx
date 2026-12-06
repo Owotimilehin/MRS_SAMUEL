@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
@@ -13,6 +14,15 @@ export function CartDrawer() {
   const { items, open, setOpen, setQty, remove, subtotal, hasUnavailable } = useCart();
   // Stock may have changed since a juice was added: re-read it when the drawer opens.
   useRefreshCartStock(open);
+  // Escape closes the cart, as it does any pop-up.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
   const rules = useDiscountRules();
   const pricing = priceWebsiteCart(
     rules,

@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { fetchProducts } from "@/lib/api/server-fns";
 import { sortByStock650 } from "@/lib/stock-summary";
+import { inSeasonNow } from "@/lib/stock-rule";
 import { LocalLanding, type LocalFaq } from "@/components/LocalLanding";
 import { PUBLISHED_AREAS } from "@/lib/areas";
 import { seo, breadcrumbLd, faqPageLd } from "@/lib/seo";
@@ -34,7 +35,7 @@ const FAQS: LocalFaq[] = [
 export const Route = createFileRoute("/juice-delivery-lagos/")({
   loader: async () => {
     const products = await fetchProducts().catch(() => []); // page content is static; never 500 over the juice grid
-    return { products: sortByStock650(products).slice(0, 8) };
+    return { products: sortByStock650(inSeasonNow(products)).slice(0, 8) };
   },
   head: () =>
     seo({

@@ -10,8 +10,8 @@ import { useCart, formatNaira, quickAddSize } from "@/lib/cart";
 import { seo, productLd, breadcrumbLd } from "@/lib/seo";
 import { deliveryPromise } from "@/lib/availability-label";
 import { sortByStock650 } from "@/lib/stock-summary";
-import { isOutOfSeason, preorderRequestHref, sizeAvailable } from "@/lib/stock-rule";
-import { productCopy } from "@/lib/product-copy";
+import { inSeasonNow, isOutOfSeason, preorderRequestHref, sizeAvailable } from "@/lib/stock-rule";
+import { juiceMetaDescription, productCopy } from "@/lib/product-copy";
 import { productOffer } from "@/lib/product-offer";
 import { AboutJuice } from "@/components/AboutJuice";
 import { IMG_SIZE, webpSrc } from "@/lib/media";
@@ -34,7 +34,7 @@ export const Route = createFileRoute("/juices/$id")({
       fetchProductBySlug({ data: params.id }),
       fetchProducts(),
     ]);
-    return { product, related: sortByStock650(all.filter((x) => x.id !== product.id && x.cluster === product.cluster)).slice(0, 3) };
+    return { product, related: sortByStock650(inSeasonNow(all).filter((x) => x.id !== product.id && x.cluster === product.cluster)).slice(0, 3) };
   },
   head: ({ loaderData }) => {
     const p = loaderData?.product;
@@ -42,9 +42,11 @@ export const Route = createFileRoute("/juices/$id")({
       return seo({ title: "Juice — Mrs. Samuel Fruit Juice", path: "/juices" });
     }
     const path = `/juices/${p.id}`;
-    const description =
+    const description = juiceMetaDescription(
       productCopy(p.id)?.metaDescription ??
-      `${p.tagline} Cold-pressed ${p.name} made fresh in Lagos with ${p.ingredients.slice(0, 4).join(", ")} — no added sugar, no preservatives.`.trim();
+        `${p.tagline} Cold-pressed ${p.name} made fresh in Lagos with ${p.ingredients.slice(0, 4).join(", ")} — no added sugar, no preservatives.`.trim(),
+      isOutOfSeason(p),
+    );
     const offer = productOffer(p);
     return seo({
       title: `${p.name} — Fresh Cold-Pressed Juice in Lagos | Mrs. Samuel`,

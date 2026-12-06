@@ -3,6 +3,7 @@ import { ArrowLeft, Clock } from "lucide-react";
 import { fetchBlogPost, fetchBlogPosts, fetchProducts } from "@/lib/api/server-fns";
 import { extractFaqs, pickRelatedProducts } from "@/lib/blog-seo";
 import { sortByStock650 } from "@/lib/stock-summary";
+import { inSeasonNow } from "@/lib/stock-rule";
 import { renderMarkdown } from "@/lib/markdown";
 import { SiteShell } from "@/components/SiteShell";
 import { CLUSTERS, HARD_EDGED_DECOR } from "@/lib/visuals";
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/blog/$slug")({
       post,
       related: all.filter((x) => x.slug !== post.slug && x.category === post.category).slice(0, 2),
       // Q7: every post links to the juices it talks about (2+ products) and to /juice-delivery-lagos.
-      products: pickRelatedProducts(`${post.title} ${post.bodyMd}`, sortByStock650(products), 3),
+      products: pickRelatedProducts(`${post.title} ${post.bodyMd}`, sortByStock650(inSeasonNow(products)), 3),
     };
   },
   head: ({ loaderData }) => {

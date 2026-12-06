@@ -323,6 +323,15 @@ describe("pre-order requests", () => {
       body: JSON.stringify({ reason: "nope", refundOwed: false }),
     });
     expect(cancelRefund.status).toBe(409);
+    // Nor change what the customer asked for.
+    const subtotalBefore = (await row(req.id)).subtotalNgn;
+    const editItems = await app.request(`/v1/branches/${branchId}/sales/${req.id}/items`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", ...owner },
+      body: JSON.stringify({ items: [{ productId: soldOut.productId, variantId: soldOut.v650, quantity: 9 }] }),
+    });
+    expect(editItems.status).toBe(409);
+    expect((await row(req.id)).subtotalNgn).toBe(subtotalBefore);
   });
 
   it("lists requests for staff, newest first, with customer, items, total and wanted date", async () => {

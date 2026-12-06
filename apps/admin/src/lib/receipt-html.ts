@@ -61,9 +61,12 @@ export function renderReceiptHtml(data: ReceiptData): string {
           ? row("Cash", money(data.cashNgn, true)) + row("Change", money(data.changeNgn ?? 0, true))
           : "");
 
-  // Marketing style swaps the QR caption for a discount hook.
+  // Marketing style has a longer QR caption. It must not promise a discount:
+  // the code only opens the website.
   const qrCaption =
-    data.style === "marketing" ? "Scan for 10% off your next order" : "Scan to order fresh again";
+    data.style === "marketing"
+      ? "Scan to order again. We deliver across Lagos."
+      : "Scan to order fresh again";
 
   const footer =
     data.kind !== "return"
