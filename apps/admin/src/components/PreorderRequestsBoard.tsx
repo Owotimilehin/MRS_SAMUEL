@@ -19,7 +19,7 @@ import {
   type PreorderRequestRow,
   type RequestFilter,
 } from "../lib/preorder-requests.js";
-import { formatLagosDay } from "@ms/shared";
+import { WINDOW_LABELS, formatLagosDay, windowsForDate, type DeliveryWindow } from "@ms/shared";
 import { InlineLoader } from "./Spinner.js";
 import { Modal } from "./Modal.js";
 
@@ -228,9 +228,14 @@ function AcceptDialog({
 }): JSX.Element {
   const today = lagosToday();
   const [date, setDate] = useState(defaultDeliveryDate(row.wanted_date, today));
+  const [pickedWindow, setPickedWindow] = useState<DeliveryWindow>("morning");
   const [notify, setNotify] = useState<"whatsapp" | "manual">("whatsapp");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // The parts of the day we deliver in on that date (no Sunday mornings). If
+  // the one picked is not offered on the new date, fall to the first that is.
+  const windows = date ? windowsForDate(date) : [];
+  const window_ = windows.includes(pickedWindow) ? pickedWindow : (windows[0] ?? "afternoon");
 
   async function submit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
@@ -239,7 +244,12 @@ function AcceptDialog({
     try {
       const res = await api<{ data: DecisionResult }>(`/preorder-requests/${row.id}/accept`, {
         method: "POST",
-        body: JSON.stringify({ delivery_date: date, notify_method: notify, ...(note.trim() ? { note: note.trim() } : {}) }),
+        body: JSON.stringify({
+          delivery_date: date,
+          delivery_window: window_,
+          notify_method: notify,
+          ...(note.trim() ? { note: note.trim() } : {}),
+        }),
       });
       toast.success(`${row.order_number} accepted`);
       onDone(res.data);
@@ -253,13 +263,22 @@ function AcceptDialog({
     <Modal title={`Accept ${row.order_number}`} onClose={onClose}>
       <form onSubmit={(e) => void submit(e)} style={{ display: "grid", gap: 12 }}>
         <p style={{ margin: 0 }}>
-          {itemsSummary(row.items)} for {ngn(row.total_ngn)}. The customer then has 48 hours to pay. Any discount is
+          {itemsSummary(row.items)} for {ngn(row.total_ngn)}. The customer then has up to 48 hours to pay (until 6pm the day before delivery, if that is sooner). Any discount is
           worked out again now.
         </p>
         <div className="field">
           <label className="field__label" htmlFor="pr-date">Delivery date</label>
           <input id="pr-date" className="input" type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} />
           {row.wanted_date && <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>They asked for {formatLagosDay(row.wanted_date)}.</span>}
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="pr-window">Time of day</label>
+          <select id="pr-window" className="input" value={window_} onChange={(e) => setPickedWindow(e.target.value as DeliveryWindow)}>
+            {windows.map((w) => (
+              <option key={w} value={w}>{WINDOW_LABELS[w]}</option>
+            ))}
+          </select>
+          <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>The customer sees this on their order page and in the message.</span>
         </div>
         <NotifyChoice value={notify} onChange={setNotify} />
         <div className="field">

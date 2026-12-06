@@ -82,6 +82,24 @@ export function orderSchedule(now: Date, lines: LineKind[]): {
   return { date: finalDate, selectableWindows: windows };
 }
 
+/** What each window is called, with its hours. */
+export const WINDOW_LABELS: Record<DeliveryWindow, string> = {
+  morning: "Morning (8am–12pm)",
+  afternoon: "Afternoon (12–4pm)",
+  evening: "Evening (4–8pm)",
+};
+
+/** Windows we deliver in on a Lagos calendar date (YYYY-MM-DD): no Sunday mornings. */
+export function windowsForDate(date: string): DeliveryWindow[] {
+  return availableWindows(dowOf(date));
+}
+
+/** The window a scheduled delivery time falls in, by its Lagos hour. */
+export function windowOfInstant(at: Date): DeliveryWindow {
+  const h = lagos(at).hour;
+  return h < WINDOWS.afternoon.startHour ? "morning" : h < WINDOWS.evening.startHour ? "afternoon" : "evening";
+}
+
 export function scheduledIso(date: string, window: DeliveryWindow): string {
   const hh = String(WINDOWS[window].anchorHour).padStart(2, "0");
   return `${date}T${hh}:00:00+01:00`;

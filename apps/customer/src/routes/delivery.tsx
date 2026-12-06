@@ -30,7 +30,7 @@ const sections: PolicySection[] = [
     ],
     bullets: [
       "Orders are delivered the same day or the next morning, depending on the time you order, or on the date you schedule at checkout.",
-      "If a juice is sold out or out of season, you can send us a pre-order request. We confirm the delivery date before you pay anything, and you then have 48 hours to pay.",
+      "If a juice is sold out or out of season, you can send us a pre-order request. We confirm the delivery date before you pay anything, and then tell you when to pay by (up to 48 hours).",
       "We deliver in the morning where possible, so your juice reaches you cold and fresh for the day.",
     ],
   },

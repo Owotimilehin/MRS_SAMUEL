@@ -111,6 +111,10 @@ export async function factoryVariantStock(
  * and still live (confirmed = awaiting payment, paid = awaiting fulfilment).
  * Their stock is deducted at fulfilment, so until then they are a claim on
  * shop + factory stock.
+ *
+ * An accepted pre-order request is made for a later day, so it only holds
+ * bottles back from the day before its delivery date (Lagos). Before that it
+ * must not make a juice read "sold out" while bottles sit on the shelf.
  */
 export async function committedVariantQuantity(
   db: DbExecutor,
@@ -126,6 +130,10 @@ export async function committedVariantQuantity(
         eq(saleOrder.isPreorder, true),
         isNull(saleOrder.producedAt),
         inArray(saleOrder.status, ["confirmed", "paid"]),
+        sql`(NOT ${saleOrder.isPreorderRequest}
+             OR ${saleOrder.scheduledDeliveryAt} IS NULL
+             OR ${saleOrder.scheduledDeliveryAt} <
+                ((date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') + interval '2 days') AT TIME ZONE 'Africa/Lagos'))`,
       ),
     );
   return Number(row?.sum ?? 0);

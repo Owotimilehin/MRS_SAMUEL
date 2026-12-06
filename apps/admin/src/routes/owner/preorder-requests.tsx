@@ -11,7 +11,7 @@ export function PreorderRequestsPage(): JSX.Element {
       <StatHero
         eyebrow="Sales"
         title="Pre-order requests"
-        sub="Customers asking for juice we may not have. Nothing is charged until you accept; they then have 48 hours to pay, and paid ones go to Preorders."
+        sub="Customers asking for juice we may not have. Nothing is charged until you accept; they then have up to 48 hours to pay, and paid ones go to Preorders."
         loading={waiting === null}
         chips={[{ label: "Waiting for a reply", value: waiting ?? 0, tone: (waiting ?? 0) > 0 ? "danger" : "good" }]}
       />

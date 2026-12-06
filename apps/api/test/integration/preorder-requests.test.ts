@@ -435,8 +435,19 @@ describe("pre-order requests", () => {
     expect((await accept(req.id)).status).toBe(409);
     expect((await decline(req.id)).status).toBe(409);
 
-    // An accepted request counts against what the website can sell (track B).
+    // Delivery is five days off: the request does not hold bottles back yet,
+    // so the juice is not shown as sold out while stock is on the shelf.
+    const farOff = await onlineAvailableVariant(db, { branchId, variantId: soldOut.v650 });
+    expect(farOff.committed).toBe(0);
+    expect(farOff.available).toBe(committedBefore.available + 5);
+
+    // From the day before delivery it counts against what the website can sell (track B).
+    await db
+      .update(saleOrder)
+      .set({ scheduledDeliveryAt: new Date(Date.now() + 20 * 3_600_000) })
+      .where(eq(saleOrder.id, req.id));
     const committedAfter = await onlineAvailableVariant(db, { branchId, variantId: soldOut.v650 });
+    expect(committedAfter.committed).toBe(3);
     expect(committedAfter.available).toBe(Math.max(0, committedBefore.available + 5 - 3));
 
     // The message can be shown again later.
@@ -506,6 +517,28 @@ describe("pre-order requests", () => {
     expect(missing.status).toBe(400);
     expect((await accept(req.id, { delivery_date: inDays(-1) })).status).toBe(422);
     expect((await row(req.id)).status).toBe("draft");
+  });
+
+  it("staff choose the time of day; a Sunday morning is refused and the message names the window", async () => {
+    // The next Sunday and the Monday after it, as Lagos calendar dates.
+    let d = 1;
+    while (new Date(`${inDays(d)}T12:00:00+01:00`).getUTCDay() !== 0) d += 1;
+    const sunday = inDays(d);
+    const monday = inDays(d + 1);
+
+    const a = await place([{ variant_id: soldOut.v330, quantity: 1 }]);
+    expect((await accept(a.id, { delivery_date: sunday, delivery_window: "morning" })).status).toBe(422);
+    expect((await row(a.id)).status).toBe("draft");
+    // No window given: the first one we deliver in that day (Sunday starts in the afternoon).
+    expect((await accept(a.id, { delivery_date: sunday })).status).toBe(200);
+    expect((await row(a.id)).scheduledDeliveryAt!.toISOString()).toBe(new Date(`${sunday}T14:00:00+01:00`).toISOString());
+
+    const b = await place([{ variant_id: soldOut.v330, quantity: 1 }]);
+    const res = await accept(b.id, { delivery_date: monday, delivery_window: "evening" });
+    expect(res.status).toBe(200);
+    const text = ((await res.json()) as { data: { message: { text: string } } }).data.message.text;
+    expect(text).toContain("evening (4–8pm)");
+    expect((await row(b.id)).scheduledDeliveryAt!.toISOString()).toBe(new Date(`${monday}T18:00:00+01:00`).toISOString());
   });
 
   it("an accepted request expires only after its pay-by time, and is reminded before it", async () => {

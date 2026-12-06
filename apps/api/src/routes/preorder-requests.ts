@@ -4,7 +4,7 @@
  *
  *   GET  /                 the list, newest first (?status=requested|accepted|declined|all)
  *   GET  /:id/message      the message for a decided request, to copy or open in WhatsApp
- *   POST /:id/accept       { delivery_date, notify_method, note? }
+ *   POST /:id/accept       { delivery_date, delivery_window?, notify_method, note? }
  *   POST /:id/decline      { reason?, notify_method? }
  *
  * Seeing the list needs sales.view, deciding needs orders.manage: the same
@@ -32,6 +32,7 @@ import {
 const AcceptBody = z
   .object({
     delivery_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the delivery date."),
+    delivery_window: z.enum(["morning", "afternoon", "evening"]).optional(),
     notify_method: z.enum(PREORDER_NOTIFY_METHODS),
     note: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.string().trim().max(500).optional()),
   })
@@ -184,6 +185,7 @@ export function preorderRequestRoutes(db: DbClient) {
         branchId: scopedBranch(c),
         userId: auth.userId,
         deliveryDate: body.delivery_date,
+        deliveryWindow: body.delivery_window ?? null,
         notifyMethod: body.notify_method,
         note: body.note ?? null,
         paymentProvider: provider,

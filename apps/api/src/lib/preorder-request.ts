@@ -10,7 +10,7 @@
  *              session. Ignored by every list, report, queue and job
  *              (liveSaleOrder in @ms/db).
  *   accepted   status 'confirmed', is_preorder = true, pay by preorder_pay_by
- *              (48h). Pays through the normal "pay again" session; once paid
+ *              (48h, sooner when delivery is near). Pays through the normal "pay again" session; once paid
  *              it is in the existing pre-order fulfilment queue.
  *   declined   status 'cancelled', cancel_reason 'preorder_declined'. Never paid.
  *
@@ -47,6 +47,9 @@ import {
   preorderPayBy,
   scheduledIso,
   waMeLink,
+  windowOfInstant,
+  windowsForDate,
+  type DeliveryWindow,
 } from "@ms/shared";
 import { BusinessError } from "./errors.js";
 import { orderDiscount } from "./discounts.js";
@@ -202,6 +205,8 @@ export interface AcceptInput {
   userId: string;
   /** Lagos calendar date (YYYY-MM-DD) staff will deliver on. */
   deliveryDate: string;
+  /** The part of the day staff will deliver in; null = the first one offered that day. */
+  deliveryWindow: DeliveryWindow | null;
   notifyMethod: PreorderNotifyMethod;
   note: string | null;
   paymentProvider: PaymentProvider;
@@ -220,6 +225,17 @@ export async function acceptPreorderRequest(
   const now = input.now ?? new Date();
   if (input.deliveryDate < lagosDateStr(now.getTime())) {
     throw new BusinessError("validation_failed", "The delivery date can't be in the past.", 422);
+  }
+  // The customer is shown the time of day, so it must be one we deliver in
+  // on that date (there are no Sunday mornings).
+  const offered = windowsForDate(input.deliveryDate);
+  const deliveryWindow = input.deliveryWindow ?? offered[0] ?? "afternoon";
+  if (!offered.includes(deliveryWindow)) {
+    throw new BusinessError(
+      "validation_failed",
+      "We don't deliver at that time of day on that date. Choose another time.",
+      422,
+    );
   }
   const before = await lockRequested(tx, input.id, input.branchId);
   const items = await tx
@@ -243,8 +259,8 @@ export async function acceptPreorderRequest(
       preorderDecidedByUserId: input.userId,
       preorderNotifyMethod: input.notifyMethod,
       preorderAcceptNote: input.note,
-      preorderPayBy: preorderPayBy(now),
-      scheduledDeliveryAt: new Date(scheduledIso(input.deliveryDate, "morning")),
+      preorderPayBy: preorderPayBy(now, input.deliveryDate),
+      scheduledDeliveryAt: new Date(scheduledIso(input.deliveryDate, deliveryWindow)),
       discountNgn: discount.discountNgn,
       discountRuleId: discount.ruleId,
       discountLabel: discount.label,
@@ -315,6 +331,7 @@ export async function customerMessageFor(db: DbClient, order: OrderRow): Promise
           deliveryDate: order.scheduledDeliveryAt
             ? lagosDateStr(order.scheduledDeliveryAt.getTime())
             : (order.preorderWantedDate ?? ""),
+          deliveryWindow: order.scheduledDeliveryAt ? windowOfInstant(order.scheduledDeliveryAt) : null,
           totalNgn: order.totalNgn,
           discountNgn: order.discountNgn,
           discountLabel: order.discountLabel,

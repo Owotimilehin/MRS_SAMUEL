@@ -8,6 +8,7 @@
  */
 import { formatNaira, greetingName } from "./catalogue.js";
 import { toE164, waIdFromE164 } from "./inbox.js";
+import { WINDOW_LABELS, type DeliveryWindow } from "./delivery-schedule.js";
 
 /** How long a customer has to pay once staff accept their request. */
 export const PREORDER_PAY_WINDOW_HOURS = 48;
@@ -44,6 +45,8 @@ export interface PreorderAcceptMessageInput {
   orderNumber: string;
   /** Lagos calendar date staff chose (YYYY-MM-DD). */
   deliveryDate: string;
+  /** The part of the day staff chose. */
+  deliveryWindow?: DeliveryWindow | null;
   totalNgn: number;
   discountNgn?: number;
   discountLabel?: string | null;
@@ -56,12 +59,13 @@ export interface PreorderAcceptMessageInput {
 export function preorderAcceptMessage(o: PreorderAcceptMessageInput): string {
   const discount =
     o.discountNgn && o.discountNgn > 0
-      ? ` (after ${o.discountLabel?.trim() || "discount"} of ${formatNaira(o.discountNgn)})`
+      ? ` (includes ${formatNaira(o.discountNgn)} off: ${o.discountLabel?.trim() || "discount"})`
       : "";
+  const window = o.deliveryWindow ? `, ${WINDOW_LABELS[o.deliveryWindow].toLowerCase()}` : "";
   const note = o.note?.trim() ? `\n${o.note.trim()}\n` : "";
   return (
     `Hello ${greetingName(o.customerName)}, good news: we can do your pre-order ${o.orderNumber}.\n` +
-    `Delivery: ${formatLagosDay(o.deliveryDate)}\n` +
+    `Delivery: ${formatLagosDay(o.deliveryDate)}${window}\n` +
     `Total: ${formatNaira(o.totalNgn)}${discount}\n` +
     note +
     `\nPlease pay by ${formatLagosDateTime(o.payBy)} to confirm it. ` +
@@ -96,7 +100,19 @@ export function waMeLink(phone: string | null | undefined, text: string): string
   return `https://wa.me/${waIdFromE164(e164)}?text=${encodeURIComponent(text)}`;
 }
 
-/** When an accepted request must be paid by: 48 hours after the decision. */
-export function preorderPayBy(decidedAt: Date): Date {
-  return new Date(decidedAt.getTime() + PREORDER_PAY_WINDOW_HOURS * 3_600_000);
+/** The shortest time a customer is ever given to pay, in hours. */
+export const PREORDER_MIN_PAY_HOURS = 3;
+
+/**
+ * When an accepted request must be paid by: 48 hours after the decision, or
+ * 6pm (Lagos) on the day before delivery when that comes first, so the kitchen
+ * knows it is paid before it makes the juice. Never less than 3 hours.
+ */
+export function preorderPayBy(decidedAt: Date, deliveryDate?: string | null): Date {
+  const latest = decidedAt.getTime() + PREORDER_PAY_WINDOW_HOURS * 3_600_000;
+  if (!deliveryDate || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) return new Date(latest);
+  // 18:00 Lagos (UTC+1, no DST) the day before delivery.
+  const eveBefore = Date.parse(`${deliveryDate}T18:00:00+01:00`) - 24 * 3_600_000;
+  const soonest = decidedAt.getTime() + PREORDER_MIN_PAY_HOURS * 3_600_000;
+  return new Date(Math.min(latest, Math.max(soonest, eveBefore)));
 }

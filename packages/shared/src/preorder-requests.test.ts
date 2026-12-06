@@ -27,6 +27,7 @@ describe("pre-order request messages", () => {
       customerName: "Ada Obi",
       orderNumber: "SO-2026-00042",
       deliveryDate: "2026-12-12",
+      deliveryWindow: "afternoon",
       totalNgn: 9000,
       discountNgn: 500,
       discountLabel: "5 for less",
@@ -37,7 +38,8 @@ describe("pre-order request messages", () => {
     expect(text).toContain("Hello Ada");
     expect(text).toContain("SO-2026-00042");
     expect(text).toContain(url);
-    expect(text).toContain("Sat 12 Dec");
+    expect(text).toContain("Delivery: Sat 12 Dec, afternoon (12–4pm)");
+    expect(text).toContain("Total: ₦9,000 (includes ₦500 off: 5 for less)");
     expect(text).toContain("₦9,000");
     expect(text).toContain("5 for less");
     expect(text).toContain("Mon 7 Dec, 10:00 am");
@@ -61,5 +63,12 @@ describe("pre-order request messages", () => {
 
   it("pay-by is 48 hours after the decision", () => {
     expect(preorderPayBy(new Date("2026-12-05T10:00:00Z")).toISOString()).toBe("2026-12-07T10:00:00.000Z");
+    // Delivery well ahead: still 48 hours.
+    expect(preorderPayBy(new Date("2026-12-05T10:00:00Z"), "2026-12-12").toISOString()).toBe("2026-12-07T10:00:00.000Z");
+    // Delivery tomorrow: 6pm Lagos today (17:00 UTC), so it is paid before the juice is made.
+    expect(preorderPayBy(new Date("2026-12-05T10:00:00Z"), "2026-12-06").toISOString()).toBe("2026-12-05T17:00:00.000Z");
+    // Accepted late for tomorrow, or for today: never less than 3 hours.
+    expect(preorderPayBy(new Date("2026-12-05T20:00:00Z"), "2026-12-06").toISOString()).toBe("2026-12-05T23:00:00.000Z");
+    expect(preorderPayBy(new Date("2026-12-05T10:00:00Z"), "2026-12-05").toISOString()).toBe("2026-12-05T13:00:00.000Z");
   });
 });

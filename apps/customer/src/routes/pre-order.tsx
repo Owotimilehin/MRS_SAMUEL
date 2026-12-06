@@ -153,7 +153,7 @@ function Page() {
         <p className="mt-3 text-[color:var(--brand)]/75">
           Ask for any of our juices, even one that is sold out or out of season. We will reply to
           say whether we can make it and confirm the delivery date. Nothing is charged until we
-          accept. Then you have 48 hours to pay.
+          accept. We then tell you when to pay by: up to 48 hours, sooner if delivery is close.
         </p>
 
         {options.length === 0 ? (
