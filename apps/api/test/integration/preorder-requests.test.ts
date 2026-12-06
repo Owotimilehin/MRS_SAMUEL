@@ -35,6 +35,7 @@ import { onlineAvailableVariant } from "@ms/domain";
 import { makeTestApp, authOwner, addBranchStock, addFactoryStock, seedUser } from "./helpers.js";
 import { expireUnpaidOrders } from "../../../worker/src/jobs/expire-unpaid-orders.js";
 import { queuePaymentReminders } from "../../../worker/src/jobs/unpaid-reminder.js";
+import { sweepStuckPaymentOrders } from "../../../worker/src/jobs/payment-reconcile.js";
 
 const LAGOS_OFFSET_MS = 3_600_000;
 const lagosDate = (ms: number): string => new Date(ms + LAGOS_OFFSET_MS).toISOString().slice(0, 10);
@@ -539,6 +540,34 @@ describe("pre-order requests", () => {
     const text = ((await res.json()) as { data: { message: { text: string } } }).data.message.text;
     expect(text).toContain("evening (4–8pm)");
     expect((await row(b.id)).scheduledDeliveryAt!.toISOString()).toBe(new Date(`${monday}T18:00:00+01:00`).toISOString());
+  });
+
+  it("the stuck-payment sweep counts an accepted request from the decision, not from when it was asked", async () => {
+    const posted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        posted.push((JSON.parse(String(init?.body ?? "{}")) as { reference?: string }).reference ?? "");
+        return new Response("{}", { status: 200 });
+      }),
+    );
+    const req = await place([{ variant_id: soldOut.v330, quantity: 1 }]);
+    // Asked ten days ago, still waiting: a draft is never swept.
+    await db
+      .update(saleOrder)
+      .set({ createdAt: new Date(Date.now() - 10 * 86_400_000) })
+      .where(eq(saleOrder.id, req.id));
+    await sweepStuckPaymentOrders(db);
+    expect(posted).not.toContain(req.order_number);
+
+    // Accepted five minutes ago: inside the window although the request is ten days old.
+    expect((await accept(req.id)).status).toBe(200);
+    await db
+      .update(saleOrder)
+      .set({ preorderDecidedAt: new Date(Date.now() - 5 * 60_000) })
+      .where(eq(saleOrder.id, req.id));
+    await sweepStuckPaymentOrders(db);
+    expect(posted).toContain(req.order_number);
   });
 
   it("an accepted request expires only after its pay-by time, and is reminded before it", async () => {

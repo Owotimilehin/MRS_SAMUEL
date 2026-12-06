@@ -63,8 +63,10 @@ export async function sweepStuckPaymentOrders(db: DbClient, now: Date = new Date
         // An accepted pre-order request (track D) can only be paid from the
         // moment staff accept it, which may be days after the request was made:
         // its window starts at the decision, not at creation.
-        lt(sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt})`, stuckCutoff),
-        gt(sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt})`, lookbackCutoff),
+        // (Dates go in as ISO text with a cast: a raw sql fragment has no column
+        // type, so a JS Date would reach the driver unconverted and throw.)
+        sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt}) < ${stuckCutoff.toISOString()}::timestamptz`,
+        sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt}) > ${lookbackCutoff.toISOString()}::timestamptz`,
       ),
     )
     .limit(100);
