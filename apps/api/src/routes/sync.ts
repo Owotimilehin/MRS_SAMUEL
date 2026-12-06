@@ -12,6 +12,7 @@ import {
   customer,
   shiftOpen,
   type DbClient,
+  liveSaleOrder,
 } from "@ms/db";
 import { requireAuth, requireAnyCapability } from "../middleware/auth.js";
 import { requireBranchScope } from "../middleware/scope.js";
@@ -129,7 +130,10 @@ export function syncRoutes(db: DbClient) {
     const sales = await db
       .select()
       .from(saleOrder)
-      .where(and(eq(saleOrder.branchId, branchIdParam), gte(saleOrder.updatedAt, since)));
+      // Pre-order requests staff have not accepted are not sales: the till never
+      // sees them (track D). Once accepted the row's updated_at moves, so it is
+      // pulled then.
+      .where(and(eq(saleOrder.branchId, branchIdParam), gte(saleOrder.updatedAt, since), liveSaleOrder()));
     const saleParentIds = sales.map((s) => s.id);
     const saleItems =
       saleParentIds.length > 0

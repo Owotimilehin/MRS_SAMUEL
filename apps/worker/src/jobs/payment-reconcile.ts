@@ -60,8 +60,11 @@ export async function sweepStuckPaymentOrders(db: DbClient, now: Date = new Date
       and(
         eq(saleOrder.channel, "online"),
         eq(saleOrder.status, "confirmed"),
-        lt(saleOrder.createdAt, stuckCutoff),
-        gt(saleOrder.createdAt, lookbackCutoff),
+        // An accepted pre-order request (track D) can only be paid from the
+        // moment staff accept it, which may be days after the request was made:
+        // its window starts at the decision, not at creation.
+        lt(sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt})`, stuckCutoff),
+        gt(sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt})`, lookbackCutoff),
       ),
     )
     .limit(100);

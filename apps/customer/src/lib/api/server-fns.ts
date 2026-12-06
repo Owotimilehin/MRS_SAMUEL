@@ -11,7 +11,7 @@ import {
 } from "./mappers";
 import type {
   ApiProduct, ApiBranch, ApiBlogSummary, ApiBlogPost, ApiBundle,
-  ApiQuote, ApiPlacedOrder, ApiOrderTracking, ApiDiscountRule,
+  ApiQuote, ApiPlacedOrder, ApiOrderTracking, ApiDiscountRule, ApiPreorderRequestPlaced,
 } from "./types";
 import type { CheckoutLogPayload } from "@/lib/checkout-log";
 import type { BannerConfig } from "@/lib/banner";
@@ -171,6 +171,33 @@ export const placeOrder = createServerFn({ method: "POST" })
       // boundary so the checkout UI can surface precise messages — e.g.
       // "insufficient stock" or the idempotency replay codes — instead of a
       // generic failure. The prototype is otherwise stripped on the client.
+      if (err instanceof ApiError) throw new Error(err.serialize());
+      throw err;
+    }
+  });
+
+// ---------- Pre-order requests (track D) ----------
+export interface PreorderRequestInput {
+  items: Array<{ variant_id: string; quantity: number }>;
+  customer: { name: string; phone: string; email?: string; address: string };
+  delivery_state?: string;
+  wanted_date: string;
+  notes?: string;
+  turnstile_token?: string;
+  idempotency_key: string;
+}
+export const sendPreorderRequest = createServerFn({ method: "POST" })
+  .validator((d: PreorderRequestInput) => d)
+  .handler(async ({ data }): Promise<ApiPreorderRequestPlaced> => {
+    const { idempotency_key, ...body } = data;
+    try {
+      return await apiFetch<ApiPreorderRequestPlaced>("/v1/public/preorder-requests", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": idempotency_key },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      // Keep the API's plain-English message across the RPC boundary.
       if (err instanceof ApiError) throw new Error(err.serialize());
       throw err;
     }

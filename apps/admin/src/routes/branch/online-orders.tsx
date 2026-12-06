@@ -7,6 +7,7 @@ import { ngn, formatDateTime } from "../../lib/format.js";
 import { InlineLoader } from "../../components/Spinner.js";
 import { toast } from "../../lib/toast.js";
 import { BranchTabs } from "../../components/BranchTabs.js";
+import { ORDER_TABS } from "../../components/branch-tabs.js";
 import { StatHero } from "../../components/StatHero.js";
 
 // Shape returned by GET /online-orders/active — snake_case, matching the API.
@@ -23,6 +24,7 @@ interface ActiveOrder {
   delivery_state: string | null;
   scheduled_delivery_at: string | null;
   is_preorder: boolean;
+  is_preorder_request?: boolean;
   is_delivery: boolean;
   delivery_status: string | null;
   produced_at: string | null;
@@ -93,10 +95,7 @@ export function BranchOnlineOrdersPage({ branchId }: { branchId: string }): JSX.
           { label: "Ready", value: ready.length },
         ]}
       />
-      <BranchTabs items={[
-        { to: "/branch/online-orders", label: "Online", cap: "sales.view" },
-        { to: "/branch/preorders", label: "Preorders", cap: "pos.preorder" },
-      ]} />
+      <BranchTabs items={ORDER_TABS} />
 
       {loading ? (
         <InlineLoader />
@@ -159,9 +158,9 @@ function OrdersTable({ rows }: { rows: ActiveOrder[] }): JSX.Element {
                 >
                   {o.order_number}
                 </Link>
-                {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, producedAt: o.produced_at, status: o.status }) && (
+                {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, isPreorderRequest: o.is_preorder_request, producedAt: o.produced_at, status: o.status }) && (
                   <div style={{ fontSize: 12, color: "var(--warning, #b45309)", fontWeight: 600, marginTop: 2 }}>
-                    {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, producedAt: o.produced_at, status: o.status })}
+                    {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, isPreorderRequest: o.is_preorder_request, producedAt: o.produced_at, status: o.status })}
                   </div>
                 )}
               </td>

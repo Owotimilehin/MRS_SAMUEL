@@ -119,6 +119,14 @@ export interface ApiPlacedOrder {
 }
 
 
+/** POST /v1/public/preorder-requests (track D). */
+export interface ApiPreorderRequestPlaced {
+  id: string;
+  order_number: string;
+  preorder_request_status: "requested";
+  total_ngn: number;
+}
+
 /** A live website discount (GET /v1/public/discounts). Display only: the server prices the order. */
 export interface ApiDiscountRule {
   id: string;
@@ -157,6 +165,15 @@ export interface ApiOrderTracking {
   scheduled_delivery_at: string | null;
   delivery_state: string | null;
   is_preorder: boolean;
+  /** Pre-order requests (track D): the order page shows the request's state from these. */
+  is_preorder_request?: boolean;
+  preorder_request_status?: "requested" | "accepted" | "declined" | null;
+  /** The day the customer asked for, YYYY-MM-DD. */
+  preorder_wanted_date?: string | null;
+  /** An accepted request must be paid by this time. */
+  preorder_pay_by?: string | null;
+  preorder_decline_reason?: string | null;
+  preorder_accept_note?: string | null;
   fulfilled_at: string | null;
   paid_at: string | null;
   out_for_delivery_at: string | null;

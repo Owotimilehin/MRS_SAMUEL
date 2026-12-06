@@ -302,6 +302,28 @@ export function format(event: { eventType: string; payload: Record<string, unkno
           `👉 ${ADMIN_URL}/owner/orders/${p["sale_order_id"]}`,
       };
     }
+    case "sale.preorder_requested": {
+      // Track D: a customer asked for a pre-order. It is a request, not an
+      // order: nothing is reserved or paid until staff accept it.
+      const discountNgn = Number(event.payload["discount_ngn"] ?? 0);
+      const discountLine =
+        discountNgn > 0
+          ? `\n🏷️ ${String(event.payload["discount_label"] ?? "Discount")}: -₦${discountNgn.toLocaleString()}`
+          : "";
+      const wanted = p["wanted_date"];
+      return {
+        chatIds: [owner],
+        text:
+          `📝 *New pre-order request*\n` +
+          `${p["order_number"]} · ₦${p["total_ngn"]}\n` +
+          `${p["customer_name"]} · ${p["customer_phone"]}` +
+          itemLines(event.payload) +
+          discountLine +
+          (wanted ? `\n📅 Wanted for: *${wanted}*` : "") +
+          `\nNot an order yet. Accept or decline it.\n` +
+          `👉 ${ADMIN_URL}/owner/preorder-requests`,
+      };
+    }
     case "sale.paid_online": {
       const scheduled = p["scheduled_delivery_at"];
       const state = p["delivery_state"];
@@ -353,7 +375,9 @@ export function format(event: { eventType: string; payload: Record<string, unkno
         text:
           `⏳ *Payment reminder sent*\n` +
           `${p["order_number"]} · ₦${p["total_ngn"]}\n` +
-          `Customer hasn't paid yet; reservation will sweep if they don't.`,
+          (p["kind"] === "preorder_request"
+            ? `Accepted pre-order not paid yet; it closes at ${lagosTime(p["pay_by"])} if they don't pay.`
+            : `Customer hasn't paid yet; reservation will sweep if they don't.`),
       };
     case "delivery.request":
       // Handled inline below — dispatches the courier + persists delivery_order.
@@ -841,6 +865,20 @@ export async function drainOutbox(db: DbClient, batchSize = 50): Promise<number>
           const total = typeof p["total_ngn"] === "number" ? p["total_ngn"] : 0;
           const orderNumber = p["order_number"];
           const trackUrl = `${(process.env.PUBLIC_ADMIN_URL ?? "https://www.mrssamuel.com").replace("admin.", "www.")}/order/${orderNumber}`;
+          if (p["kind"] === "preorder_request") {
+            // An accepted pre-order request (track D): no bottles are held, it
+            // simply closes at its pay-by time.
+            const payBy = typeof p["pay_by"] === "string" ? lagosTime(p["pay_by"]) : "soon";
+            await sendEmail({
+              to: email,
+              subject: `Your Mrs. Samuel pre-order ${orderNumber} is waiting on payment`,
+              text:
+                `Hi ${name},\n\n` +
+                `We accepted your pre-order of ₦${total.toLocaleString()}, but it hasn't been paid yet. ` +
+                `Please pay by ${payBy} to keep it: ${trackUrl}\n\n` +
+                `If you've changed your mind, no worries: it will close on its own after that.\n\n— Mrs. Samuel Fruit Juice`,
+            });
+          } else
           await sendEmail({
             to: email,
             subject: `Your Mrs. Samuel order ${orderNumber} is waiting on payment`,

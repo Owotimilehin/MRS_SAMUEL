@@ -660,6 +660,14 @@ export function publicOrderRoutes(db: DbClient) {
           : null,
         items,
         is_preorder: o.isPreorder,
+        // Pre-order requests (track D): the order page shows "Waiting for our
+        // reply", "Accepted: pay now" or "We could not do this one" from these.
+        is_preorder_request: o.isPreorderRequest,
+        preorder_request_status: o.preorderRequestStatus,
+        preorder_wanted_date: o.preorderWantedDate,
+        preorder_pay_by: o.preorderPayBy ? o.preorderPayBy.toISOString() : null,
+        preorder_decline_reason: o.preorderDeclineReason,
+        preorder_accept_note: o.preorderAcceptNote,
         fulfilled_at: o.fulfilledAt ? o.fulfilledAt.toISOString() : null,
         paid_at: pay?.paidAt ? pay.paidAt.toISOString() : null,
         out_for_delivery_at: o.outForDeliveryAt ? o.outForDeliveryAt.toISOString() : null,

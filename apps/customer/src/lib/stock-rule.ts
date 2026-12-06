@@ -28,7 +28,7 @@ export function isSoldOut(p: StockFields): boolean {
   return SIZES.every((s) => sizeAvailable(p, s) === 0);
 }
 
-/** The "Request a pre-order" page for a juice (the form itself arrives with track D). */
+/** The "Request a pre-order" page (routes/pre-order.tsx), with this juice preselected. */
 export function preorderRequestHref(slug: string): string {
   return `/pre-order?juice=${encodeURIComponent(slug)}`;
 }

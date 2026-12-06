@@ -195,7 +195,15 @@ function Page() {
                 >
                   Out of season
                 </button>
-                <p className="mt-2 text-sm text-[color:var(--brand)]/70">Back when the fruit is.</p>
+                <p className="mt-2 text-sm text-[color:var(--brand)]/70">
+                  Back when the fruit is.{" "}
+                  <a
+                    href={preorderRequestHref(p.id)}
+                    className="font-semibold underline underline-offset-4 text-[color:var(--brand)] hover:text-[color:var(--brand-orange)]"
+                  >
+                    Request a pre-order
+                  </a>
+                </p>
               </div>
             ) : room === 0 ? (
               <div className="mt-6 flex flex-wrap items-center gap-3">
