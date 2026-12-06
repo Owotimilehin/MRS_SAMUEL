@@ -600,3 +600,28 @@ export function copyWordCount(c: ProductCopy): number {
     .replace(/\*\*/g, "");
   return text.split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length;
 }
+
+/**
+ * The search description for a juice page. An out-of-season juice cannot be
+ * ordered, so the closing "Order ..." sentence is swapped for one
+ * that says so; everything else about the juice still holds.
+ */
+export function juiceMetaDescription(description: string, outOfSeason: boolean): string {
+  if (!outOfSeason) return description;
+  // Every description ends with a call to order ("Order for delivery.",
+  // "Order today.", "Order Mrs. Samuel delivery across Lagos."): cut from the
+  // last sentence that starts with "Order".
+  const at = description.lastIndexOf(". Order");
+  const base = at === -1 ? description.trim() : description.slice(0, at + 1);
+  // Search engines show about 155 characters. If the note does not fit, drop
+  // the sentence before it (never splitting at the full stop in "Mrs.").
+  const NOTE = " Out of season now.";
+  let text = base;
+  while (text.length + NOTE.length > 155) {
+    const ends = [...text.slice(0, -1).matchAll(/(?<!Mrs)\.\s+(?=[A-Z])/g)];
+    const last = ends.at(-1);
+    if (!last || last.index === undefined) break;
+    text = text.slice(0, last.index + 1);
+  }
+  return `${text}${NOTE}`;
+}

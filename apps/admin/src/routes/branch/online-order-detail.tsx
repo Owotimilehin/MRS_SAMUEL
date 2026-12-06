@@ -12,12 +12,14 @@ import { DeliveryDateEditor } from "../../components/DeliveryDateEditor.js";
 import { deriveOrderJourney } from "../../lib/order-journey.js";
 import { deriveOrderActions, type OrderActionId } from "../../lib/order-actions.js";
 import { api, humanizeError } from "../../lib/api.js";
+import { factoryNote } from "../../lib/factory-note.js";
 import { ngn, formatDateTime } from "../../lib/format.js";
 import { InlineLoader } from "../../components/Spinner.js";
 import { useCan, useAuthUser } from "../../lib/auth.js";
 import { buildReceiptFromOrder } from "../../lib/receipt-data.js";
 import { getReceiptStyle } from "../../lib/receipt-settings.js";
 import { fetchBranchInfo, printAndToast } from "../../lib/reprint.js";
+import type { DiscountRule } from "@ms/shared";
 import { toast } from "../../lib/toast.js";
 
 interface SaleItem {
@@ -58,11 +60,15 @@ interface Sale {
   scheduledDeliveryAt?: string | null;
   deliveryState?: string | null;
   isPreorder?: boolean;
+  isPreorderRequest?: boolean;
   producedAt?: string | null;
   paymentMethod: string;
   subtotalNgn: number;
   deliveryFeeNgn: number;
   totalNgn: number;
+  discountNgn?: number;
+  discountLabel?: string | null;
+  discountRule?: DiscountRule | null;
   customerId: string | null;
   deliveryAddressFormatted?: string | null;
   notes: string | null;
@@ -424,6 +430,8 @@ export function BranchOnlineOrderDetailPage({
           lineTotalNgn: it.lineTotalNgn,
         })),
         subtotalNgn: data.subtotalNgn,
+        discountNgn: data.discountNgn ?? 0,
+        discountLabel: data.discountLabel ?? null,
         totalNgn: data.totalNgn,
       });
       await printAndToast(receipt);
@@ -521,6 +529,18 @@ export function BranchOnlineOrderDetailPage({
                 </div>
               )}
             </header>
+            {(() => {
+              const note = factoryNote(data);
+              return note ? (
+                <div
+                  role="note"
+                  className="card"
+                  style={{ borderColor: "rgba(217,119,6,0.35)", background: "rgba(245,158,11,0.08)", fontWeight: 600, marginBottom: 12 }}
+                >
+                  {note}
+                </div>
+              ) : null;
+            })()}
 
             <EditItemsCard
               branchId={branchId}
@@ -531,6 +551,9 @@ export function BranchOnlineOrderDetailPage({
               subtotalNgn={data.subtotalNgn}
               deliveryFeeNgn={data.deliveryFeeNgn}
               totalNgn={data.totalNgn}
+              discountNgn={data.discountNgn ?? 0}
+              discountLabel={data.discountLabel ?? null}
+              discountRule={data.discountRule ?? null}
               productsById={products}
               canEdit={can("orders.manage")}
               onSaved={() => void loadOrder()}

@@ -22,6 +22,11 @@ export const product = pgTable("product", {
   displayOrder: integer("display_order").notNull().default(0),
   imageUrl: text("image_url"),
   isActive: boolean("is_active").notNull().default(true),
+  // ---- Seasonal Blends (migration 0091) ----
+  // is_seasonal: shown in the storefront's "Seasonal Blends" section.
+  // in_season: false = out of season, cannot be ordered (read only when is_seasonal).
+  isSeasonal: boolean("is_seasonal").notNull().default(false),
+  inSeason: boolean("in_season").notNull().default(true),
   // ---- Storefront marketing content (customer site) ----
   tagline: text("tagline"),
   story: text("story"),

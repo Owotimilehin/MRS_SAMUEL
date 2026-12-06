@@ -3,12 +3,13 @@
  *
  * Seed setup:
  *   - online-default branch
- *   - 650ml variant with 5 in stock
- *   - 330ml variant with 0 in stock
+ *   - 650ml variant with 5 in stock at the shop, 20 more at a factory
+ *   - 330ml variant with 0 at the shop, 10 at a factory
  *
  * (a) Order 4×650 → is_preorder=false, scheduled_delivery_at is non-null and
  *     matches what orderSchedule/scheduledIso compute for the same algorithm.
- * (b) Order 1×330 → is_preorder=true, scheduled_delivery_at is next day (per algo).
+ * (b) Order 1×330 → factory-backed (is_preorder=true) but scheduled exactly
+ *     like an in-stock line (December 2026 stock rule: "sell as normal").
  * (c) alt_phone in payload is persisted on the sale_order row.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -20,6 +21,7 @@ import {
   seedOwner,
   loginAs,
   setOnlineDefaultBranch,
+  addFactoryStock,
 } from "./helpers.js";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { orderSchedule, scheduledIso } from "@ms/shared";
@@ -30,10 +32,11 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
   let cookies: string;
   let server: ReturnType<typeof serve>;
   let branchId: string;
-  /** 650ml variant (in-stock: 5) */
+  /** 650ml variant (shop: 5, factory: 20) */
   let variant650Id: string;
-  /** 330ml variant (out-of-stock: 0) */
+  /** 330ml variant (shop: 0, factory: 10) */
   let variant330Id: string;
+  let factoryId: string;
   let db: Awaited<ReturnType<typeof setupTestDb>>["db"];
 
   beforeAll(async () => {
@@ -128,7 +131,10 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
       sourceType: "opening_balance",
       sourceId: uuid(),
     });
-    // 330ml stock intentionally left at 0
+    // 330ml: nothing at the shop. Both sizes also sit at a factory, so orders
+    // the shop cannot cover are accepted as factory-backed (is_preorder).
+    factoryId = await addFactoryStock(tdb.db, { productId, variantId: variant330Id, qty: 10 });
+    await addFactoryStock(tdb.db, { productId, variantId: variant650Id, qty: 20, factoryId });
   }, 90_000);
 
   afterAll(async () => {
@@ -192,7 +198,7 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
     expect([expectedIsoBefore.slice(0, 10), expectedIsoAfter.slice(0, 10)]).toContain(storedDate);
   });
 
-  it("(b) 1×330ml out-of-stock order → is_preorder=true + scheduled_delivery_at is next day (per algo)", async () => {
+  it("(b) 1×330ml with none at the shop but some at the factory → is_preorder=true, scheduled like in stock", async () => {
     const beforeNow = new Date();
 
     const orderRes = await fetch(`${baseUrl}/v1/public/orders`, {
@@ -207,7 +213,7 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
         customer: {
           name: "Sched Customer B",
           phone: "+2348025552222",
-          address: "2 Preorder Street",
+          address: "2 Factory Street",
         },
         items: [{ variant_id: variant330Id, quantity: 1 }],
       }),
@@ -228,24 +234,13 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
 
     const afterNow = new Date();
 
-    // Preorder 330ml line → orderSchedule puts it on the next delivery day
-    const preorderLine = { sizeMl: 330, inStock: false };
-    const schedBefore = orderSchedule(beforeNow, [preorderLine]);
-    const schedAfter = orderSchedule(afterNow, [preorderLine]);
+    // Every accepted line is sold as in stock: same date as an in-stock 330ml.
+    const line = { sizeMl: 330, inStock: true };
+    const schedBefore = orderSchedule(beforeNow, [line]);
+    const schedAfter = orderSchedule(afterNow, [line]);
 
     const storedDate = row!.scheduledDeliveryAt!.toISOString().slice(0, 10);
     expect([schedBefore.date, schedAfter.date]).toContain(storedDate);
-
-    // The preorder date must be strictly after today in Lagos time
-    const todayLagos = (() => {
-      const l = new Date(beforeNow.getTime() + 3_600_000); // UTC+1
-      return [
-        l.getUTCFullYear(),
-        String(l.getUTCMonth() + 1).padStart(2, "0"),
-        String(l.getUTCDate()).padStart(2, "0"),
-      ].join("-");
-    })();
-    expect(storedDate > todayLagos).toBe(true);
   });
 
   it("(d) valid delivery_window sent by client is honoured for in-stock order", async () => {
@@ -301,14 +296,11 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
     expect(storedHour).toBe(anchorUtcHour[targetWindow]);
   });
 
-  it("(e) invalid delivery_window for fixed-evening OOS order falls back to evening", async () => {
-    // A 650ml OOS order produces a fixed evening window (when ordering before 16:00 Lagos).
-    // Sending "morning" must be rejected silently and the stored time must still be evening.
-
-    // We need a 650ml variant with 0 stock. Create a separate product for this.
+  it("(e) a factory-backed 650ml order gets the in-stock windows, not the old fixed evening slot", async () => {
+    // A 650ml with nothing at the shop used to be fixed to the evening. Under
+    // the stock rule it is sold as in stock: a selectable window is honoured.
     const { productVariant: pvTable, productPrice } = await import("@ms/db");
 
-    // Create product via API
     const pRes = await fetch(`${baseUrl}/v1/products`, {
       method: "POST",
       headers: {
@@ -317,8 +309,8 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
         "idempotency-key": uuid(),
       },
       body: JSON.stringify({
-        name: "OOS Juice 650",
-        slug: `oos-juice-650-${Date.now()}`,
+        name: "Factory Juice 650",
+        slug: `factory-juice-650-${Date.now()}`,
         category: "regular",
         initial_price_ngn: 4000,
       }),
@@ -326,25 +318,20 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
     const pData = ((await pRes.json()) as {
       data: { id: string; variants: Array<{ id: string; size_ml: number }> };
     }).data;
-    const oosProdId = pData.id;
+    const facProdId = pData.id;
 
-    // Insert 650ml variant for this product (0 stock)
-    const [v650oos] = await db
+    // 650ml variant: nothing at the shop, 3 at the factory.
+    const [v650] = await db
       .insert(pvTable)
-      .values({ productId: oosProdId, sizeMl: 650, sku: `oos-juice-650-${Date.now()}` })
+      .values({ productId: facProdId, sizeMl: 650, sku: `factory-juice-650-${Date.now()}` })
       .returning();
-    if (!v650oos) throw new Error("650ml OOS variant insert failed");
-    await db.insert(productPrice).values({ productId: oosProdId, variantId: v650oos.id, priceNgn: 4000 });
-    // No stock ledger row → 0 available
+    if (!v650) throw new Error("650ml variant insert failed");
+    await db.insert(productPrice).values({ productId: facProdId, variantId: v650.id, priceNgn: 4000 });
+    await addFactoryStock(db, { productId: facProdId, variantId: v650.id, qty: 3, factoryId });
 
     const beforeNow = new Date();
-    const oosLine = { sizeMl: 650, inStock: false };
-    const sched = orderSchedule(beforeNow, [oosLine]);
-
-    // Only run the evening-fixed assertion when the schedule is indeed fixed to evening.
-    // Outside Lagos 16:00–24:00 the date advances to next day but may still be evening-fixed;
-    // we check fixedWindow rather than time-of-day to stay robust.
-    const isEveningFixed = sched.fixedWindow === "evening";
+    const sched = orderSchedule(beforeNow, [{ sizeMl: 650, inStock: true }]);
+    const targetWindow = sched.selectableWindows[sched.selectableWindows.length - 1];
 
     const orderRes = await fetch(`${baseUrl}/v1/public/orders`, {
       method: "POST",
@@ -355,13 +342,13 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
       body: JSON.stringify({
         branch_id: branchId,
         delivery_fee_ngn: 0,
-        delivery_window: "morning", // INVALID for evening-fixed schedule
+        ...(targetWindow ? { delivery_window: targetWindow } : {}),
         customer: {
           name: "Sched Customer E",
           phone: "+2348025555555",
-          address: "5 OOS Street",
+          address: "5 Factory Street",
         },
-        items: [{ variant_id: v650oos.id, quantity: 1 }],
+        items: [{ variant_id: v650.id, quantity: 1 }],
       }),
     });
     expect(orderRes.status).toBe(201);
@@ -375,16 +362,10 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
       .from(saleOrder)
       .where(eq(saleOrder.id, body.data.id));
     expect(row?.scheduledDeliveryAt).not.toBeNull();
-
-    if (isEveningFixed) {
-      // Must NOT be stored at morning anchor (08:00 UTC); must be evening (17:00 UTC)
-      const storedHour = row!.scheduledDeliveryAt!.getUTCHours();
-      expect(storedHour).toBe(17); // 18:00 Lagos = 17:00 UTC
-    } else {
-      // Schedule is not evening-fixed right now (ordering after 16:00 Lagos, rolls to next day).
-      // The stored window should still not be morning (the requested invalid window).
-      // Just assert a valid ISO date is stored.
-      expect(new Date(row!.scheduledDeliveryAt!).getTime()).toBeGreaterThan(0);
+    expect(row!.scheduledDeliveryAt!.toISOString().slice(0, 10)).toBe(sched.date);
+    if (targetWindow) {
+      const anchorUtcHour: Record<string, number> = { morning: 8, afternoon: 13, evening: 17 };
+      expect(row!.scheduledDeliveryAt!.getUTCHours()).toBe(anchorUtcHour[targetWindow]);
     }
   });
 
@@ -471,8 +452,8 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
 
   it("(g) a scheduled date earlier than the earliest feasible date is clamped up to the floor", async () => {
     const now = new Date();
-    // Ask for a time ~2h out (today in Lagos except in the last 2h of the day) —
-    // below the next-day floor of an out-of-stock 330ml preorder line.
+    // Ask for a time ~2h out (today in Lagos except in the last 2h of the day).
+    // After the day's last window that is below the next-day floor.
     const clientMs = now.getTime() + 2 * 3_600_000;
     const clientIso = new Date(clientMs).toISOString();
     const clientLagosDate = lagosYmd(new Date(clientMs));
@@ -504,10 +485,13 @@ describe("Task 6: server-authoritative delivery schedule + alt_phone", () => {
       .where(eq(saleOrder.id, body.data.id));
     expect(row?.scheduledDeliveryAt).not.toBeNull();
 
-    const floor = orderSchedule(now, [{ sizeMl: 330, inStock: false }]).date;
+    // Accepted lines are sold as in stock (stock rule), so that is the floor.
+    const floor = orderSchedule(now, [{ sizeMl: 330, inStock: true }]).date;
     const storedDate = row!.scheduledDeliveryAt!.toISOString().slice(0, 10);
-    // The server never schedules before the earliest feasible (floor) date.
-    expect(storedDate).toBe(floor);
+    // The server never schedules before the earliest feasible (floor) date,
+    // and keeps a later day the customer chose.
+    expect(storedDate >= floor).toBe(true);
+    expect(storedDate).toBe(clientLagosDate > floor ? clientLagosDate : floor);
     // When the customer asked for a below-floor day, it was bumped up.
     if (clientLagosDate < floor) {
       expect(storedDate > clientLagosDate).toBe(true);

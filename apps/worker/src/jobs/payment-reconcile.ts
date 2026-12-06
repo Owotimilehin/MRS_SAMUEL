@@ -1,4 +1,4 @@
-import { eq, and, lt, gt, desc, sql } from "drizzle-orm";
+import { eq, and, gt, desc, sql } from "drizzle-orm";
 import { saleOrder, outboxEvent, type DbClient } from "@ms/db";
 import pino from "pino";
 import {
@@ -60,8 +60,13 @@ export async function sweepStuckPaymentOrders(db: DbClient, now: Date = new Date
       and(
         eq(saleOrder.channel, "online"),
         eq(saleOrder.status, "confirmed"),
-        lt(saleOrder.createdAt, stuckCutoff),
-        gt(saleOrder.createdAt, lookbackCutoff),
+        // An accepted pre-order request (track D) can only be paid from the
+        // moment staff accept it, which may be days after the request was made:
+        // its window starts at the decision, not at creation.
+        // (Dates go in as ISO text with a cast: a raw sql fragment has no column
+        // type, so a JS Date would reach the driver unconverted and throw.)
+        sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt}) < ${stuckCutoff.toISOString()}::timestamptz`,
+        sql`coalesce(${saleOrder.preorderDecidedAt}, ${saleOrder.createdAt}) > ${lookbackCutoff.toISOString()}::timestamptz`,
       ),
     )
     .limit(100);

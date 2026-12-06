@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Shell } from "../../components/Shell.js";
 import { api, humanizeError } from "../../lib/api.js";
+import { factoryNote } from "../../lib/factory-note.js";
 import { ngn, formatDateTime } from "../../lib/format.js";
 import { InlineLoader } from "../../components/Spinner.js";
 import { toast } from "../../lib/toast.js";
@@ -20,6 +21,7 @@ interface ActiveOrder {
   delivery_state: string | null;
   scheduled_delivery_at: string | null;
   is_preorder: boolean;
+  is_preorder_request?: boolean;
   is_delivery: boolean;
   delivery_status: string | null;
   produced_at: string | null;
@@ -111,6 +113,11 @@ export function OwnerOnlineOrdersPage(): JSX.Element {
                     >
                       {o.order_number}
                     </Link>
+                    {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, isPreorderRequest: o.is_preorder_request, producedAt: o.produced_at, status: o.status }) && (
+                      <div style={{ fontSize: 12, color: "var(--warning, #b45309)", fontWeight: 600, marginTop: 2 }}>
+                        {factoryNote({ channel: o.channel, isPreorder: o.is_preorder, isPreorderRequest: o.is_preorder_request, producedAt: o.produced_at, status: o.status })}
+                      </div>
+                    )}
                   </td>
                   <td>
                     {o.customer_name || o.customer_phone ? (

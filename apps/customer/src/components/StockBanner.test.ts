@@ -26,17 +26,19 @@ function makeProduct(availableBySize: Partial<Record<Size, number>>): Product {
     prices: { "330ml": 2500, "650ml": 4200 },
     variantIds: {},
     availableBySize,
+    isSeasonal: false,
+    inSeason: true,
   };
 }
 
 describe("deriveStockSummary", () => {
-  it("marks 650ml in_stock and 330ml preorder when only 650ml has stock", () => {
+  it("marks 650ml in_stock and 330ml sold_out when only 650ml has stock", () => {
     const products = [makeProduct({ "650ml": 10, "330ml": 0 })];
     const summary = deriveStockSummary(products);
     // "650ml" → delivery
     expect(summary["650ml"]).toBe("in_stock");
-    // "330ml" → preorder
-    expect(summary["330ml"]).toBe("preorder");
+    // "330ml" → sold out
+    expect(summary["330ml"]).toBe("sold_out");
   });
 
   it("marks a size in_stock if ANY product has stock for that size", () => {
@@ -46,14 +48,14 @@ describe("deriveStockSummary", () => {
     ];
     const summary = deriveStockSummary(products);
     expect(summary["650ml"]).toBe("in_stock");
-    expect(summary["330ml"]).toBe("preorder");
+    expect(summary["330ml"]).toBe("sold_out");
   });
 
-  it("marks both sizes preorder when no products have stock", () => {
+  it("marks both sizes sold_out when no products have stock", () => {
     const products = [makeProduct({ "650ml": 0, "330ml": 0 })];
     const summary = deriveStockSummary(products);
-    expect(summary["650ml"]).toBe("preorder");
-    expect(summary["330ml"]).toBe("preorder");
+    expect(summary["650ml"]).toBe("sold_out");
+    expect(summary["330ml"]).toBe("sold_out");
   });
 
   it("marks both sizes in_stock when all sizes have stock", () => {
@@ -63,36 +65,33 @@ describe("deriveStockSummary", () => {
     expect(summary["330ml"]).toBe("in_stock");
   });
 
-  it("returns preorder for a size absent from availableBySize (defaults to 0)", () => {
+  it("returns sold_out for a size absent from availableBySize (defaults to 0)", () => {
     const products = [makeProduct({})];
     const summary = deriveStockSummary(products);
-    expect(summary["650ml"]).toBe("preorder");
-    expect(summary["330ml"]).toBe("preorder");
+    expect(summary["650ml"]).toBe("sold_out");
+    expect(summary["330ml"]).toBe("sold_out");
   });
 
-  it("returns preorder for all sizes on an empty product list", () => {
+  it("returns sold_out for all sizes on an empty product list", () => {
     const summary = deriveStockSummary([]);
-    expect(summary["650ml"]).toBe("preorder");
-    expect(summary["330ml"]).toBe("preorder");
+    expect(summary["650ml"]).toBe("sold_out");
+    expect(summary["330ml"]).toBe("sold_out");
   });
 });
 
 describe("buildBannerMessages", () => {
   it("assembles in_stock message with 'delivery' text and size for 650ml", () => {
-    const summary = { "650ml": "in_stock" as const, "330ml": "preorder" as const };
+    const summary = { "650ml": "in_stock" as const, "330ml": "sold_out" as const };
     const messages = buildBannerMessages(summary);
     expect(messages["650ml"]).toBeDefined();
     expect(messages["650ml"]!.toLowerCase()).toContain("delivery");
     expect(messages["650ml"]).toContain("650ml");
   });
 
-  it("assembles out-of-stock message with reassuring fast-delivery text (no 'preorder') for 330ml", () => {
-    const summary = { "650ml": "in_stock" as const, "330ml": "preorder" as const };
+  it("gives a sold-out size no message: nothing is promised for it", () => {
+    const summary = { "650ml": "in_stock" as const, "330ml": "sold_out" as const };
     const messages = buildBannerMessages(summary);
-    expect(messages["330ml"]).toBeDefined();
-    expect(messages["330ml"]!.toLowerCase()).toContain("fast delivery");
-    expect(messages["330ml"]!.toLowerCase()).not.toContain("preorder");
-    expect(messages["330ml"]).toContain("330ml");
+    expect(messages["330ml"]).toBeUndefined();
   });
 
   it("handles all in_stock sizes", () => {
@@ -102,10 +101,8 @@ describe("buildBannerMessages", () => {
     expect(messages["330ml"]!.toLowerCase()).toContain("delivery");
   });
 
-  it("handles all out-of-stock sizes with fast-delivery copy", () => {
-    const summary = { "650ml": "preorder" as const, "330ml": "preorder" as const };
-    const messages = buildBannerMessages(summary);
-    expect(messages["650ml"]!.toLowerCase()).toContain("fast delivery");
-    expect(messages["330ml"]!.toLowerCase()).toContain("fast delivery");
+  it("has no messages when every size is sold out", () => {
+    const summary = { "650ml": "sold_out" as const, "330ml": "sold_out" as const };
+    expect(buildBannerMessages(summary)).toEqual({});
   });
 });

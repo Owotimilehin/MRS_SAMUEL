@@ -30,6 +30,7 @@ import {
   outboxEvent,
   type DbClient,
   type DbExecutor,
+  liveSaleOrderSql,
 } from "@ms/db";
 import {
   BROADCAST_ACCOUNT_BLOCK_KEY,
@@ -1377,7 +1378,7 @@ export async function broadcastOrders(db: DbExecutor, id: string, days: number):
       SELECT DISTINCT ON (so.id) so.id, so.total_ngn, r.customer_id
       FROM r
       JOIN sale_order so ON (so.customer_id = r.customer_id OR so.customer_id IN (SELECT a.customer_id FROM contact_alias a WHERE a.into_customer_id = r.customer_id))
-      WHERE so.status NOT IN ('cancelled','failed')
+      WHERE so.status NOT IN ('cancelled','failed') AND ${liveSaleOrderSql("so")}
         AND so.created_at_local > r.sent_at
         AND so.created_at_local <= r.sent_at + make_interval(days => ${days}::int)
         AND NOT EXISTS (

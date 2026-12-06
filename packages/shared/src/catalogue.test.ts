@@ -73,6 +73,23 @@ describe("cart wording", () => {
     ).toContain("\nPickup at Lekki Branch\nTotal: ₦3,000\n");
     expect(paymentMessagePreview("SO-2026-00042", 3500)).toBe("Sent payment link for SO-2026-00042 (₦3,500)");
   });
+
+  it("the payment message shows the discount line when the order has one", () => {
+    const body = paymentMessageBody({
+      orderNumber: "SO-2026-00042",
+      lines: [line()],
+      fulfilment: "delivery",
+      deliveryFeeNgn: 500,
+      branchName: "Lekki Branch",
+      totalNgn: 3350,
+      discountNgn: 150,
+      discountLabel: "Bulk 5% off",
+    });
+    expect(body).toContain("— ₦3,000\nBulk 5% off: -₦150\nDelivery: ₦500\nTotal: ₦3,350\n");
+    expect(
+      paymentMessageBody({ orderNumber: "X", lines: [line()], fulfilment: "pickup", deliveryFeeNgn: 0, branchName: null, totalNgn: 3000, discountNgn: 0 }),
+    ).not.toContain("Discount");
+  });
 });
 
 describe("order updates", () => {

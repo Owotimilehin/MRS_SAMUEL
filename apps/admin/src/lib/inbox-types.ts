@@ -5,7 +5,7 @@
  * single DB rows (conversation detail, settings rows) come back camelCase.
  */
 
-import type { ChannelKind, IdentityChannel } from "@ms/shared";
+import type { ChannelKind, DiscountRule, IdentityChannel } from "@ms/shared";
 
 export type { ChannelKind, IdentityChannel };
 
@@ -553,6 +553,8 @@ export interface ChatOrder {
     payment_status: string;
     total_ngn: number;
     delivery_fee_ngn: number;
+    discount_ngn?: number;
+    discount_label?: string | null;
     is_preorder?: boolean;
     admin_url: string;
   } | null;
@@ -563,6 +565,8 @@ export interface ChatOrderList {
   online_branch: { id: string; name: string } | null;
   /** The customer's saved address, to prefill the delivery address. */
   default_address: string | null;
+  /** Live discount rules for chat orders, to preview the discount. The server decides it again. */
+  discount_rules?: DiscountRule[];
 }
 
 export interface PlaceChatOrderInput {

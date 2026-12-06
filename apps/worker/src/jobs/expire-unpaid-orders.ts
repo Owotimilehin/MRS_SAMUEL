@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, or } from "drizzle-orm";
 import { saleOrder, stockReservation, type DbClient } from "@ms/db";
 import {
   refireProviderWebhook,
@@ -39,6 +39,10 @@ const expiryCheckLog: CheckLog = new Map();
  *   channel = 'online' AND status = 'confirmed' AND paymentStatus = 'pending'
  *   AND createdAtLocal < now - 60 minutes
  *
+ * An accepted pre-order request (track D) is the exception: it has 48 hours,
+ * so it expires once preorder_pay_by has passed instead. A request still
+ * waiting for staff (status 'draft') or declined ('cancelled') never matches.
+ *
  * BEFORE cancelling, every candidate gets ONE last provider re-verify (its
  * webhook re-fired). A payment that actually SUCCEEDED (money taken) but whose
  * callback was lost — common with OPay bank-transfer/USSD, which settle
@@ -69,7 +73,10 @@ export async function expireUnpaidOrders(
     eq(saleOrder.channel, "online"),
     eq(saleOrder.status, "confirmed"),
     eq(saleOrder.paymentStatus, "pending"),
-    lt(saleOrder.createdAtLocal, cutoff),
+    or(
+      and(eq(saleOrder.isPreorderRequest, false), lt(saleOrder.createdAtLocal, cutoff)),
+      and(eq(saleOrder.isPreorderRequest, true), lt(saleOrder.preorderPayBy, now)),
+    ),
   );
 
   // Last-chance re-verify. Best-effort and OUTSIDE the cancel transaction: the
@@ -82,6 +89,8 @@ export async function expireUnpaidOrders(
       orderNumber: saleOrder.orderNumber,
       paymentProvider: saleOrder.paymentProvider,
       createdAtLocal: saleOrder.createdAtLocal,
+      isPreorderRequest: saleOrder.isPreorderRequest,
+      preorderPayBy: saleOrder.preorderPayBy,
     })
     .from(saleOrder)
     .where(matches)
@@ -97,7 +106,14 @@ export async function expireUnpaidOrders(
     ...(opts.clock ? { clock: opts.clock } : {}),
   });
   const cancellable = candidates
-    .filter((c) => checked.has(c.id) || c.createdAtLocal < uncheckedCutoff)
+    .filter((c) =>
+      checked.has(c.id) ||
+      // The cap counts from when payment was due: 60 minutes after an order,
+      // or the pay-by time of an accepted pre-order request.
+      (c.isPreorderRequest
+        ? c.preorderPayBy != null && c.preorderPayBy.getTime() < now.getTime() - (UNCHECKED_LIMIT_MS - WINDOW_MS)
+        : c.createdAtLocal < uncheckedCutoff),
+    )
     .map((c) => c.id);
   if (cancellable.length === 0) return 0;
 

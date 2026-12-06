@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { discountForGrantedRule, type DiscountRule } from "@ms/shared";
 import { api, ApiError, humanizeError } from "../lib/api.js";
 import { ngn } from "../lib/format.js";
 import { toast } from "../lib/toast.js";
@@ -24,6 +25,11 @@ interface EditItemsCardProps {
   subtotalNgn: number;
   deliveryFeeNgn: number;
   totalNgn: number;
+  /** The order's discount (track C); 0 or absent shows no discount row. */
+  discountNgn?: number;
+  discountLabel?: string | null;
+  /** The rule the discount came from, so the edit preview re-prices it like the server does. */
+  discountRule?: DiscountRule | null;
   productsById: Record<string, { name: string; slug: string }>;
   canEdit: boolean;
   onSaved: () => void;
@@ -121,6 +127,9 @@ export function EditItemsCard({
   subtotalNgn,
   deliveryFeeNgn,
   totalNgn,
+  discountNgn = 0,
+  discountLabel = null,
+  discountRule = null,
   productsById,
   canEdit,
   onSaved,
@@ -212,7 +221,15 @@ export function EditItemsCard({
   // reprice-on-save behaviour so the preview matches what Save will produce.
   const missingFromCatalog = catalog != null && draft.some((l) => !catalogByVariant.has(l.variantId));
   const previewSubtotal = draft.reduce((sum, l) => sum + (catalogByVariant.get(l.variantId)?.priceNgn ?? 0) * l.quantity, 0);
-  const previewTotal = previewSubtotal + deliveryFeeNgn;
+  // The order keeps the rule it was granted; it drops off below the rule's
+  // bottle count (same as the server's re-price on save).
+  const previewDiscount = discountRule
+    ? discountForGrantedRule(
+        discountRule,
+        draft.map((l) => ({ unitPriceNgn: catalogByVariant.get(l.variantId)?.priceNgn ?? 0, quantity: l.quantity })),
+      )
+    : 0;
+  const previewTotal = previewSubtotal - previewDiscount + deliveryFeeNgn;
 
   async function doSave(reconciled?: boolean, note?: string): Promise<void> {
     setSaving(true);
@@ -336,6 +353,12 @@ export function EditItemsCard({
           <div style={gridStyle}>
             <span style={{ color: "var(--ink-soft)" }}>Subtotal</span>
             <span className="tabular-nums" style={{ textAlign: "right" }}>{ngn(subtotalNgn)}</span>
+            {discountNgn > 0 && (
+              <>
+                <span style={{ color: "var(--ink-soft)" }}>{discountLabel ?? "Discount"}</span>
+                <span className="tabular-nums" style={{ textAlign: "right" }}>−{ngn(discountNgn)}</span>
+              </>
+            )}
             <span style={{ color: "var(--ink-soft)" }}>Delivery</span>
             <span className="tabular-nums" style={{ textAlign: "right" }}>{ngn(deliveryFeeNgn)}</span>
             <span style={{ fontWeight: 700 }}>Total</span>
@@ -444,6 +467,15 @@ export function EditItemsCard({
               <div style={gridStyle}>
                 <span style={{ color: "var(--ink-soft)" }}>Subtotal</span>
                 <span className="tabular-nums" style={{ textAlign: "right" }}>{ngn(previewSubtotal)}</span>
+                {discountRule && (
+                  <>
+                    <span style={{ color: "var(--ink-soft)" }}>
+                      {discountLabel ?? "Discount"}
+                      {previewDiscount === 0 ? " (no longer applies)" : ""}
+                    </span>
+                    <span className="tabular-nums" style={{ textAlign: "right" }}>−{ngn(previewDiscount)}</span>
+                  </>
+                )}
                 <span style={{ color: "var(--ink-soft)" }}>Delivery</span>
                 <span className="tabular-nums" style={{ textAlign: "right" }}>{ngn(deliveryFeeNgn)}</span>
                 <span style={{ fontWeight: 700 }}>Total (preview)</span>

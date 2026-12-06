@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { copyWordCount, PRODUCT_COPY, productCopy } from "./product-copy";
+import { copyWordCount, juiceMetaDescription, PRODUCT_COPY, productCopy } from "./product-copy";
 import { MAX_DESCRIPTION } from "./seo";
 
 /** Slugs live on /v1/public/catalog/products (checked 23 Nov 2026). */
@@ -94,5 +94,25 @@ describe("product copy (SEO Q3)", () => {
   it("intros are not copy-pasted between juices", () => {
     const intros = Object.values(PRODUCT_COPY).map((c) => c.intro);
     expect(new Set(intros).size).toBe(intros.length);
+  });
+});
+
+describe("juiceMetaDescription", () => {
+  it("leaves an in-season juice's description alone", () => {
+    const d = PRODUCT_COPY["guava-punch"]!.metaDescription;
+    expect(juiceMetaDescription(d, false)).toBe(d);
+  });
+  it("swaps the closing call to order for the out-of-season note", () => {
+    expect(juiceMetaDescription(PRODUCT_COPY["guava-punch"]!.metaDescription, true)).toBe(
+      "Guava Punch: cold-pressed guava and pineapple juice from Mrs. Samuel, made fresh in Lagos. Tropical, tangy and bright. Out of season now.",
+    );
+  });
+  it("an out-of-season juice does not invite an order, and still fits", () => {
+    for (const copy of Object.values(PRODUCT_COPY)) {
+      const d = juiceMetaDescription(copy.metaDescription, true);
+      expect(d).not.toMatch(/\bOrder\b/);
+      expect(d.endsWith(". Out of season now.")).toBe(true);
+      expect(d.length).toBeLessThanOrEqual(MAX_DESCRIPTION);
+    }
   });
 });

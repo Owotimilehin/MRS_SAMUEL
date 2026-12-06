@@ -21,14 +21,36 @@ describe("productOffer (SEO Q3)", () => {
     ).toEqual({ priceNgn: 2500, availability: "InStock" });
   });
 
-  it("no stock anywhere: PreOrder at the cheapest size sold", () => {
+  it("no stock anywhere: OutOfStock at the cheapest size sold (no automatic pre-order any more)", () => {
     expect(
       productOffer({
         prices: { "330ml": 2800, "650ml": 4500 },
         variantIds: { "330ml": "a", "650ml": "b" },
         availableBySize: { "330ml": 0, "650ml": 0 },
       }),
-    ).toEqual({ priceNgn: 2800, availability: "PreOrder" });
+    ).toEqual({ priceNgn: 2800, availability: "OutOfStock" });
+  });
+
+  it("out of season: OutOfStock even if a stale count says otherwise", () => {
+    expect(
+      productOffer({
+        prices: { "330ml": 2800, "650ml": 4500 },
+        variantIds: { "330ml": "a", "650ml": "b" },
+        availableBySize: { "330ml": 0, "650ml": 6 },
+        isSeasonal: true,
+        inSeason: false,
+      }),
+    ).toEqual({ priceNgn: 2800, availability: "OutOfStock" });
+    // Seasonal and in season sells as normal.
+    expect(
+      productOffer({
+        prices: { "330ml": 2800, "650ml": 4500 },
+        variantIds: { "330ml": "a", "650ml": "b" },
+        availableBySize: { "330ml": 0, "650ml": 6 },
+        isSeasonal: true,
+        inSeason: true,
+      }),
+    ).toEqual({ priceNgn: 4500, availability: "InStock" });
   });
 
   it("ignores the mapper's price fallback for a size that is not sold", () => {

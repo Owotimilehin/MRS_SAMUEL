@@ -8,7 +8,7 @@ export const Route = createFileRoute("/delivery")({
     seo({
       title: "Juice Delivery in Lagos — Areas, Timing & Fees | Mrs. Samuel",
       description:
-        "How Mrs. Samuel delivers cold-pressed juice across Lagos — delivery areas, timing, fees, preorder lead times, and how we keep your juice cold on the way to you.",
+        "How Mrs. Samuel delivers cold-pressed juice across Lagos — delivery areas, timing, fees, and how we keep your juice cold on the way to you.",
       path: "/delivery",
       jsonLd: [breadcrumbLd([{ name: "Home", path: "/" }, { name: "Delivery Information", path: "/delivery" }])],
     }),
@@ -26,18 +26,18 @@ const sections: PolicySection[] = [
   {
     heading: "When your order arrives",
     body: [
-      "Everything is pressed fresh, so timing depends on whether your item is in stock or being made to order:",
+      "Everything is pressed fresh. You can only order juice we have ready, so timing depends on when you order:",
     ],
     bullets: [
-      "In stock: orders are delivered the same morning or the next morning, depending on the time you order.",
-      "Preorder / made to order: delivered on the delivery date you choose or that we confirm at checkout.",
+      "Orders are delivered the same day or the next morning, depending on the time you order, or on the date you schedule at checkout.",
+      "If a juice is sold out or out of season, you can send us a pre-order request. We confirm the delivery date before you pay anything, and then tell you when to pay by (up to 48 hours).",
       "We deliver in the morning where possible, so your juice reaches you cold and fresh for the day.",
     ],
   },
   {
     heading: "Choosing your delivery date",
     body: [
-      "At checkout you can choose to receive your order as soon as possible, or schedule it for a specific date that suits you. For preorder-only items, you'll pick from the available delivery dates.",
+      "At checkout you can choose to receive your order as soon as possible, or schedule it for a specific date that suits you.",
       "If you need a particular delivery window or have special instructions (gate code, landmark, best time to call), add them at checkout or send them to us on WhatsApp.",
     ],
   },

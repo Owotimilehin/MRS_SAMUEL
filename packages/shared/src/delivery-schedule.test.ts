@@ -1,6 +1,12 @@
 // packages/shared/src/delivery-schedule.test.ts
 import { describe, it, expect } from "vitest";
-import { orderSchedule, lineTarget, scheduledIso } from "./delivery-schedule.js";
+import {
+  orderSchedule,
+  lineTarget,
+  scheduledIso,
+  windowOfInstant,
+  windowsForDate,
+} from "./delivery-schedule.js";
 
 // Helper: Lagos wall-clock -> Date. Lagos = UTC+1.
 const at = (iso: string) => new Date(`${iso}+01:00`);
@@ -78,6 +84,16 @@ describe("boundaries", () => {
     expect(scheduledIso("2026-07-01", "morning")).toBe("2026-07-01T09:00:00+01:00");
     expect(scheduledIso("2026-07-01", "afternoon")).toBe("2026-07-01T14:00:00+01:00");
     expect(scheduledIso("2026-07-01", "evening")).toBe("2026-07-01T18:00:00+01:00");
+  });
+  it("windowsForDate: no morning on a Sunday", () => {
+    // 6 Dec 2026 is a Sunday, 7 Dec a Monday.
+    expect(windowsForDate("2026-12-06")).toEqual(["afternoon", "evening"]);
+    expect(windowsForDate("2026-12-07")).toEqual(["morning", "afternoon", "evening"]);
+  });
+  it("windowOfInstant reads back the window scheduledIso wrote", () => {
+    for (const w of ["morning", "afternoon", "evening"] as const) {
+      expect(windowOfInstant(new Date(scheduledIso("2026-12-07", w)))).toBe(w);
+    }
   });
   it("lineTarget: 330 OOS Wed -> next day, pickable", () => {
     const t = lineTarget(at("2026-07-01T10:00:00"), { sizeMl: 330, inStock: false });

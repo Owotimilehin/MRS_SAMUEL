@@ -64,6 +64,9 @@ export function composeReceipt(
 
   // --- Totals ---
   p.row("Subtotal", money(data.subtotalNgn, true));
+  if (data.discountNgn && data.discountNgn > 0) {
+    p.row(data.discountLabel || "Discount", `-${money(data.discountNgn, true)}`);
+  }
   p.bold(true);
   if (data.kind === "return") {
     p.row("REFUND", money(data.refundNgn ?? data.totalNgn));
@@ -88,7 +91,9 @@ export function composeReceipt(
   p.align("center");
   p.qr(QR_TARGET, 6).feed(1);
   if (data.style === "marketing") {
-    p.bold(true).line("Scan for 10% off your next order").bold(false);
+    // No discount is behind this code: it only opens the website.
+    p.bold(true).line("Scan to order again").bold(false);
+    p.line("We deliver across Lagos");
   } else {
     p.line("Scan to order fresh again");
   }

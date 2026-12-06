@@ -64,7 +64,7 @@ export const BRANCH_NAV: BranchNavItem[] = [
     label: "Orders",
     icon: "🛒",
     caps: ["sales.view", "pos.preorder"],
-    group: ["/branch/online-orders", "/branch/preorders"],
+    group: ["/branch/online-orders", "/branch/preorder-requests", "/branch/preorders"],
   },
   {
     to: "/branch/stock",

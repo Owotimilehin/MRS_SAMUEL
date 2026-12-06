@@ -48,6 +48,15 @@ export function paymentsAdminRoutes(db: DbClient) {
     if (o.channel !== "online") {
       throw new BusinessError("conflict", "this action is only for online orders", 409);
     }
+    // A pre-order request staff have not accepted was never offered for payment
+    // (track D): nothing here applies to it. It is decided on its own screen.
+    if (o.isPreorderRequest && o.preorderRequestStatus !== "accepted") {
+      throw new BusinessError(
+        "conflict",
+        "This is a pre-order request that was not accepted. Use the Pre-order requests screen.",
+        409,
+      );
+    }
     return o;
   }
 

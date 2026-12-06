@@ -8,11 +8,15 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 /**
  * Workstream D Task 2 — Preorder-aware order creation.
  *
- * Rules under test:
- *  - A line whose variant has `preorder_only=true` OR whose branch stock is 0
- *    makes the WHOLE order a preorder: `is_preorder=true`, no stock_reservation.
- *  - An in-stock normal order (no preorder_only, stock >= qty) behaves exactly
- *    as before: `is_preorder=false`, a stock_reservation row exists.
+ * Rules under test (updated for the December 2026 website stock rule, which
+ * removed the automatic paid pre-order):
+ *  - An online line with nothing at the shop and nothing at a factory is
+ *    refused (409 out_of_stock) whether or not the size is `preorder_only`;
+ *    no order and no reservation are written. (Factory-backed orders are
+ *    covered in online-stock-rule.test.ts.)
+ *  - An in-stock normal order (stock >= qty) behaves exactly as before:
+ *    `is_preorder=false`, a stock_reservation row exists.
+ *  - The till is unchanged.
  *
  * Stock is seeded directly via `stock_ledger` rows to avoid the production-run
  * pipeline (which requires variant + bottle material from migration 0032+).
@@ -156,74 +160,42 @@ describe("Preorder-aware order creation", () => {
     await container.stop();
   });
 
-  // ── (a) preorder_only variant with 0 stock ────────────────────────────────
-  it("(a) preorder_only variant with 0 stock places an order (not 422)", async () => {
-    const { saleOrder, stockReservation } = await import("@ms/db");
+  async function placeRefused(phone: string, item: { variant_id: string; product_id: string }) {
+    const { saleOrder, customer } = await import("@ms/db");
     const { eq } = await import("drizzle-orm");
-
     const res = await fetch(`${baseUrl}/v1/public/orders`, {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": uuid() },
       body: JSON.stringify({
         branch_id: branchId,
         delivery_fee_ngn: 0,
-        customer: {
-          name: "Preorder Customer",
-          phone: "+2348031110001",
-          address: "1 Preorder Lane",
-        },
-        items: [{ variant_id: preorderVariantId, product_id: preorderProductId, quantity: 1 }],
+        customer: { name: "Sold Out Customer", phone, address: "1 Sold Out Lane" },
+        items: [{ ...item, quantity: 1 }],
       }),
     });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { code: string; details: { lines: Array<{ variant_id: string; wanted: number; available: number }> } } };
+    expect(body.error.code).toBe("out_of_stock");
+    expect(body.error.details.lines).toEqual([
+      expect.objectContaining({ variant_id: item.variant_id, wanted: 1, available: 0 }),
+    ]);
+    // Nothing was saved: the transaction rolled back (no order for this customer).
+    const orders = await db
+      .select({ id: saleOrder.id })
+      .from(saleOrder)
+      .innerJoin(customer, eq(customer.id, saleOrder.customerId))
+      .where(eq(customer.phone, phone));
+    expect(orders).toHaveLength(0);
+  }
 
-    expect(res.status, "should be 201 not 422 for preorder_only variant").toBe(201);
-    const body = (await res.json()) as { data: { id: string; order_number: string } };
-
-    // Fetch the sale_order row and assert is_preorder = true
-    const [order] = await db.select().from(saleOrder).where(eq(saleOrder.id, body.data.id));
-    expect(order, "order row must exist").toBeDefined();
-    expect(order!.isPreorder, "is_preorder must be true for preorder_only variant").toBe(true);
-
-    // Assert NO stock_reservation row was created
-    const reservations = await db
-      .select()
-      .from(stockReservation)
-      .where(eq(stockReservation.saleOrderId, body.data.id));
-    expect(reservations.length, "preorder must have no stock reservations").toBe(0);
+  // ── (a) preorder_only variant with 0 stock ────────────────────────────────
+  it("(a) preorder_only variant with nothing at the shop or a factory is refused (409 out_of_stock)", async () => {
+    await placeRefused("+2348031110001", { variant_id: preorderVariantId, product_id: preorderProductId });
   });
 
-  // ── (b) out-of-stock normal item becomes a preorder ───────────────────────
-  it("(b) out-of-stock normal item becomes a preorder (not 422)", async () => {
-    const { saleOrder, stockReservation } = await import("@ms/db");
-    const { eq } = await import("drizzle-orm");
-
-    const res = await fetch(`${baseUrl}/v1/public/orders`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": uuid() },
-      body: JSON.stringify({
-        branch_id: branchId,
-        delivery_fee_ngn: 0,
-        customer: {
-          name: "No Stock Customer",
-          phone: "+2348031110002",
-          address: "2 Empty Stock Road",
-        },
-        items: [{ variant_id: noStockVariantId, product_id: noStockProductId, quantity: 1 }],
-      }),
-    });
-
-    expect(res.status, "should be 201 not 422 for out-of-stock item").toBe(201);
-    const body = (await res.json()) as { data: { id: string; order_number: string } };
-
-    const [order] = await db.select().from(saleOrder).where(eq(saleOrder.id, body.data.id));
-    expect(order, "order row must exist").toBeDefined();
-    expect(order!.isPreorder, "is_preorder must be true for out-of-stock item").toBe(true);
-
-    const reservations = await db
-      .select()
-      .from(stockReservation)
-      .where(eq(stockReservation.saleOrderId, body.data.id));
-    expect(reservations.length, "out-of-stock preorder must have no reservations").toBe(0);
+  // ── (b) out-of-stock normal item is refused, not turned into a preorder ───
+  it("(b) out-of-stock normal item is refused (409 out_of_stock), no automatic pre-order", async () => {
+    await placeRefused("+2348031110002", { variant_id: noStockVariantId, product_id: noStockProductId });
   });
 
   // ── (d) till: in-stock preorder_only line is an instant sale ────────────

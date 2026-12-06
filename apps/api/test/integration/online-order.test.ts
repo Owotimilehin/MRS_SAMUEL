@@ -90,14 +90,16 @@ describe("Phase 3 customer-site online order flow", () => {
       }),
     });
 
-    // 20 to branch
+    // 500 made, 20 to branch: the other 480 stay at the factory. Under the
+    // website stock rule (shop + factory) later orders that the 20 on the shelf
+    // cannot cover are still accepted, backed by factory stock.
     const run = await fetch(`${baseUrl}/v1/production-runs`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: cookies, "idempotency-key": uuid() },
       body: JSON.stringify({
         factory_id: factoryId,
         run_date: "2026-05-11",
-        items: [{ product_id: productId, variant_id: variantId, quantity_produced: 20 }],
+        items: [{ product_id: productId, variant_id: variantId, quantity_produced: 500 }],
       }),
     });
     const runId = ((await run.json()) as { data: { id: string } }).data.id;
@@ -307,10 +309,12 @@ describe("Phase 3 customer-site online order flow", () => {
     expect(row!.paymentStatus).toBe("paid");
   });
 
-  it("flags an out-of-stock order as made-to-order (is_preorder) so checkout can reassure the customer", async () => {
-    // Order far more than any branch on-hand → the line is out of stock, so the
-    // backend makes the whole order a preorder. The create response must surface
-    // that so the customer site can show the gracious "made to order" modal.
+  // December 2026 stock rule: no automatic paid pre-order. An order neither
+  // the shop nor the factory can cover is refused with plain details.
+  it("refuses an order the shop and factory cannot cover: 409 out_of_stock with details, nothing saved", async () => {
+    const { saleOrder } = await import("@ms/db");
+    const { count } = await import("drizzle-orm");
+    const [before] = await db.select({ n: count() }).from(saleOrder);
     const orderRes = await fetch(`${baseUrl}/v1/public/orders`, {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": uuid() },
@@ -322,14 +326,27 @@ describe("Phase 3 customer-site online order flow", () => {
           name: "Out Of Stock",
           phone: "+2348025550000",
           email: "oos@example.com",
-          address: "1 Made To Order Lane",
+          address: "1 Sold Out Lane",
         },
         items: [{ product_id: productId, quantity: 9999 }],
       }),
     });
-    expect(orderRes.status).toBe(201);
-    const body = (await orderRes.json()) as { data: { is_preorder: boolean } };
-    expect(body.data.is_preorder).toBe(true);
+    expect(orderRes.status).toBe(409);
+    const body = (await orderRes.json()) as {
+      error: {
+        code: string;
+        message: string;
+        details: { lines: Array<{ variant_id: string; name: string; size_ml: number; wanted: number; available: number }> };
+      };
+    };
+    expect(body.error.code).toBe("out_of_stock");
+    expect(body.error.details.lines).toHaveLength(1);
+    expect(body.error.details.lines[0]).toMatchObject({ name: "Online Sunrise", size_ml: 330, wanted: 9999 });
+    expect(body.error.details.lines[0]!.available).toBeGreaterThan(0);
+    expect(body.error.details.lines[0]!.available).toBeLessThan(9999);
+    expect(body.error.message).toContain("Online Sunrise 330ml");
+    const [after] = await db.select({ n: count() }).from(saleOrder);
+    expect(after!.n).toBe(before!.n);
   });
 
   it("stores scheduled_delivery_at when the customer schedules for later", async () => {

@@ -22,6 +22,8 @@ import { reviewRoutes } from "./routes/review.js";
 import { factoryRoutes } from "./routes/factories.js";
 import { saleRoutes } from "./routes/sales.js";
 import { preorderRoutes } from "./routes/preorders.js";
+import { preorderRequestRoutes } from "./routes/preorder-requests.js";
+import { publicPreorderRequestRoutes } from "./routes/public-preorder-requests.js";
 import { branchPreorderRoutes } from "./routes/branch-preorders.js";
 import { customerRoutes } from "./routes/customers.js";
 import { syncRoutes } from "./routes/sync.js";
@@ -39,6 +41,7 @@ import { adminUserRoutes } from "./routes/admin-users.js";
 import { auditLogRoutes } from "./routes/audit-log.js";
 import { blogRoutes } from "./routes/blog.js";
 import { marketingRoutes } from "./routes/marketing.js";
+import { discountRoutes, publicDiscountRoutes } from "./routes/discounts.js";
 import { publicBlogRoutes } from "./routes/public-blog.js";
 import { publicContactRoutes } from "./routes/public-contact.js";
 import { publicEnquiryRoutes } from "./routes/public-enquiries.js";
@@ -129,6 +132,8 @@ export function buildApp(): Hono {
   app.route("/v1/branches/:branchId/sales/:saleId/delivery", deliveryAdminRoutes(db));
   app.route("/v1/branches/:branchId/sales", saleRoutes(db));
   app.route("/v1/preorders", preorderRoutes(db));
+  // Pre-order requests (website updates Dec 2026, track D): the staff side.
+  app.route("/v1/preorder-requests", preorderRequestRoutes(db));
   app.route("/v1/branches/:branchId/preorders", branchPreorderRoutes(db));
   app.route("/v1/branches/:branchId/returns", returnRoutes(db));
   app.route("/v1/branches/:branchId/daily-close", dailyCloseRoutes(db));
@@ -145,6 +150,7 @@ export function buildApp(): Hono {
   app.route("/v1/customers", customerRoutes(db));
   app.route("/v1/blog", blogRoutes(db));
   app.route("/v1/marketing", marketingRoutes(db));
+  app.route("/v1/discounts", discountRoutes(db));
   app.route("/v1/online-orders", paymentsAdminRoutes(db));
   app.route("/v1/online-orders", onlineOrdersQueueRoutes(db));
   app.route("/v1/settings", settingsRoutes(db));
@@ -191,11 +197,13 @@ export function buildApp(): Hono {
   app.route("/v1/public/catalog", publicCatalogRoutes(db));
   app.route("/v1/public/cart", publicCartRoutes(db));
   app.route("/v1/public/orders", publicOrderRoutes(db));
+  app.route("/v1/public/preorder-requests", publicPreorderRequestRoutes(db));
   app.route("/v1/public/instagram", publicInstagramRoutes());
   app.route("/v1/public/blog", publicBlogRoutes(db));
   app.route("/v1/public/contact", publicContactRoutes(db));
   app.route("/v1/public/enquiries", publicEnquiryRoutes(db));
   app.route("/v1/public/settings", publicSettingsRoutes(db));
+  app.route("/v1/public/discounts", publicDiscountRoutes(db));
   app.route("/v1/public/telemetry", telemetryRoutes(db));
   app.route("/v1/webhooks/opay", opayWebhookRoutes(db));
   app.route("/v1/webhooks/shipbubble", shipbubbleWebhookRoutes(db));

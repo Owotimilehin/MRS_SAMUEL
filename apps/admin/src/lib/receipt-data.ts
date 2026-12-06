@@ -28,6 +28,9 @@ export interface ReceiptData {
   paymentLabel: string;
   lines: ReceiptLine[];
   subtotalNgn: number;
+  /** Discount taken off the order (track C); a row is printed only when > 0. */
+  discountNgn?: number;
+  discountLabel?: string | null;
   totalNgn: number;
   cashNgn?: number;
   changeNgn?: number;
@@ -172,6 +175,8 @@ export function buildReceiptFromOrder(args: {
   payment: string;
   items: OrderItemInput[];
   subtotalNgn: number;
+  discountNgn?: number;
+  discountLabel?: string | null;
   totalNgn: number;
   isPreorder?: boolean;
   fulfilIso?: string;
@@ -184,6 +189,9 @@ export function buildReceiptFromOrder(args: {
     lineNgn: i.lineTotalNgn,
   }));
   return {
+    ...(args.discountNgn && args.discountNgn > 0
+      ? { discountNgn: args.discountNgn, discountLabel: args.discountLabel ?? null }
+      : {}),
     style: args.style,
     kind: args.isPreorder ? "preorder" : "sale",
     receiptNo: args.orderNumber,
