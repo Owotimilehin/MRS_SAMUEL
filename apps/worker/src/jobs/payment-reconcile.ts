@@ -1,4 +1,4 @@
-import { eq, and, lt, gt, desc, sql } from "drizzle-orm";
+import { eq, and, gt, desc, sql } from "drizzle-orm";
 import { saleOrder, outboxEvent, type DbClient } from "@ms/db";
 import pino from "pino";
 import {
