@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { eq, and, sql, desc, isNull, notInArray } from "drizzle-orm";
-import { saleOrder, customer, type DbClient } from "@ms/db";
+import { saleOrder, customer, liveSaleOrder, type DbClient } from "@ms/db";
 import { requireAuth, requireCapability } from "../middleware/auth.js";
 import { BusinessError } from "../lib/errors.js";
 
@@ -35,6 +35,8 @@ export function customerRoutes(db: DbClient) {
         and(
           eq(saleOrder.customerId, customer.id),
           notInArray(saleOrder.status, [...NON_COUNTING_STATUSES]),
+          // A pre-order request is not an order until staff accept it (track D).
+          liveSaleOrder(),
         ),
       )
       .where(isNull(customer.deletedAt))
@@ -65,7 +67,7 @@ export function customerRoutes(db: DbClient) {
         createdAtLocal: saleOrder.createdAtLocal,
       })
       .from(saleOrder)
-      .where(eq(saleOrder.customerId, id))
+      .where(and(eq(saleOrder.customerId, id), liveSaleOrder()))
       .orderBy(desc(saleOrder.createdAtLocal));
 
     const lifetimeNgn = orders

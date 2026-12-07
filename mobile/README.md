@@ -15,8 +15,30 @@ phone calls from their own phone. It talks to the same API as the admin web app
 | Inbox | Tabs Mine / Unassigned / Team / All (Team and All only for people allowed to see them), search by name or phone, filter by business number, Open/Closed toggle, unread counts. Refreshes every 10 seconds while the app is open, and straight away when a push arrives or the app comes back to the front. |
 | Conversation | Messages with ticks (sent, delivered, read) and a red "Not sent" state, photos and files, call cards with recording playback plus transcript and AI summary (only for people allowed), internal notes, reply box with attach / quick replies / templates. The 24-hour WhatsApp window is shown at the top; when it is closed, free text is switched off and only templates can be sent. "More" menu: assign to me, assign to someone, unassign, close or reopen, view contact. "Call" button for people allowed to call out. |
 | Contact | Name, phone, notes (editable), and every conversation with that customer. |
-| Settings | "Available for calls" switch, message notification level (Mine / Everything / Off), check notifications, sign out. Signing out removes this phone's push token first, so the next person's messages don't arrive on it. |
-| Calls | Incoming calls ring with the phone's own call screen (CallKit on iPhone, full-screen call notification on Android), even when the app is closed. In-app banner with Answer / Decline when the app is open. In-call screen with mute, speaker and hang up. If two people answer, the second is told "someone else already answered". |
+| Settings | A "Calls" note (calls are answered in the suite on a computer), message notification level (Mine / Everything / Off), check notifications, sign out. Signing out removes this phone's push token first, so the next person's messages don't arrive on it. |
+| Calls | **Switched off** (see "Calls are switched off" below). The Call button is hidden; calls ring and are answered in the suite in a computer browser. |
+
+## Calls are switched off (December 2026)
+
+Phone calls moved from Twilio to our own voice server (PressOne + Asterisk), and
+the owner decided calls are answered **in the suite in a browser only**
+(`docs/specs/suite/16-voice-asterisk.md`, section 8). In this app:
+
+- `src/lib/voice.ts` no longer touches the Twilio SDK. It reports calls as
+  unavailable with the message "Calls are answered in the suite on a computer."
+  Its exports are kept so the screens compile.
+- The Call button in a chat is hidden; Settings shows the note instead of the
+  "Available for calls" switch. The incoming-call banner and in-call screen are
+  still wired up but never show.
+- Message push notifications are unchanged.
+
+**Dead code to remove at the next app release** (removing a native module needs a
+new app build, so it stays until then): `@twilio/voice-react-native-sdk` in
+`package.json`, its plugin entry in `app.config.ts`, the Twilio half of
+`plugins/withFcmRouter.js` (keep routing every push to Expo), `voiceApi` in
+`src/lib/inbox-api.ts`, `tokenRefreshDelayMs` in `src/lib/inbox-logic.ts`, the
+in-call screen `app/(app)/call.tsx` and the call parts of `app/(app)/_layout.tsx`.
+The "Incoming calls" set-up steps under "Push notifications" below no longer apply.
 
 ## Running it
 
@@ -88,7 +110,7 @@ There are two separate kinds of push:
      Firebase service-account key to EAS (`eas credentials` → Android → FCM V1).
    - **iPhone:** an Apple Push Notifications key (.p8). `eas credentials` can create
      and store it for you.
-2. **Incoming calls.** These go straight from Twilio to the phone, not through Expo.
+2. **Incoming calls (no longer used: calls are switched off, see above).** These went straight from Twilio to the phone, not through Expo.
    Twilio needs one "Push Credential" per platform (Twilio Console → Voice →
    Credentials):
    - **iPhone:** a VoIP Services certificate from the Apple Developer site for the
@@ -187,7 +209,7 @@ src/lib/
   inbox-types.ts        API shapes (copied from apps/admin/src/lib/inbox-types.ts)
   inbox-logic.ts        pure helpers (copied from apps/admin/src/lib/inbox-logic.ts and packages/shared/src/inbox.ts)
   push.ts               message notifications
-  voice.ts              Twilio calls
+  voice.ts              calls: switched off (answered in the suite)
 src/components/         timeline bubbles and cards, reply box, small UI pieces
 plugins/withFcmRouter.js  Android notification routing (see above)
 ```

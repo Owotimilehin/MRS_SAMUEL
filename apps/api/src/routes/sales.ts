@@ -16,9 +16,13 @@ import {
   shiftOpen,
   customer,
   deliveryOrder,
+  discountRule,
   type DbClient,
+  liveSaleOrder,
 } from "@ms/db";
 import { availableAtBranch, nextOrderNumber } from "@ms/domain";
+import { discountForGrantedRule } from "@ms/shared";
+import { toPricingRule } from "../lib/discounts.js";
 import { requireAuth, requireCapability, requireAnyCapability } from "../middleware/auth.js";
 import { requireBranchScope } from "../middleware/scope.js";
 import { writeAudit } from "../middleware/audit.js";
@@ -896,6 +900,15 @@ export function saleRoutes(db: DbClient) {
         if (!["online", "phone"].includes(o.channel)) {
           throw new BusinessError("conflict", `not an online order: ${o.channel}`, 409);
         }
+        // A pre-order request staff have not accepted is not an order yet
+        // (track D): what the customer asked for is left as they sent it.
+        if (o.isPreorderRequest && o.preorderRequestStatus !== "accepted") {
+          throw new BusinessError(
+            "conflict",
+            "This is a pre-order request that has not been accepted. Accept or decline it on the Pre-order requests screen.",
+            409,
+          );
+        }
         if (UNEDITABLE_ITEM_STATUSES.has(o.status)) {
           throw new BusinessError("conflict", `cannot edit items on a ${o.status} order`, 409);
         }
@@ -950,7 +963,21 @@ export function saleRoutes(db: DbClient) {
           });
           newSubtotal += lineTotalNgn;
         }
-        const newTotal = newSubtotal + o.deliveryFeeNgn;
+        // Discount (track C): the order keeps the rule it was granted, re-priced
+        // on the new lines; it drops to nothing when the lines fall below the
+        // rule's bottle count. An edit never grants a new rule.
+        let newDiscount = { discountNgn: 0, ruleId: null as string | null, label: null as string | null };
+        if (o.discountRuleId) {
+          const [granted] = await tx.select().from(discountRule).where(eq(discountRule.id, o.discountRuleId));
+          const off = granted
+            ? discountForGrantedRule(
+                toPricingRule(granted),
+                [...priced.values()].map((p) => ({ unitPriceNgn: p.unitPriceNgn, quantity: p.quantity })),
+              )
+            : 0;
+          if (off > 0) newDiscount = { discountNgn: off, ruleId: o.discountRuleId, label: o.discountLabel };
+        }
+        const newTotal = newSubtotal - newDiscount.discountNgn + o.deliveryFeeNgn;
 
         // Manual-reconcile gate. A paid order's "amount paid" is its current
         // totalNgn; if the recompute changes that, a human must acknowledge the
@@ -1071,7 +1098,14 @@ export function saleRoutes(db: DbClient) {
 
         const [u] = await tx
           .update(saleOrder)
-          .set({ subtotalNgn: newSubtotal, totalNgn: newTotal, updatedAt: new Date() })
+          .set({
+            subtotalNgn: newSubtotal,
+            discountNgn: newDiscount.discountNgn,
+            discountRuleId: newDiscount.ruleId,
+            discountLabel: newDiscount.label,
+            totalNgn: newTotal,
+            updatedAt: new Date(),
+          })
           .where(eq(saleOrder.id, id))
           .returning();
         if (!u) throw new BusinessError("internal_error", "update returned no rows", 500);
@@ -1095,6 +1129,7 @@ export function saleRoutes(db: DbClient) {
             lineTotalNgn: i.lineTotalNgn,
           })),
           subtotalNgn: result.order.subtotalNgn,
+          discountNgn: result.order.discountNgn,
           totalNgn: result.order.totalNgn,
           deltaNgn: result.delta,
           ...(body.reconciled ? { reconciled: true, reconcileNote: body.reconcileNote ?? null } : {}),
@@ -1177,6 +1212,11 @@ export function saleRoutes(db: DbClient) {
       if (!o) throw new BusinessError("not_found", "sale not found", 404);
       if (["handed_over", "delivered", "cancelled", "failed"].includes(o.status)) {
         throw new BusinessError("conflict", `cannot cancel from ${o.status}`, 409);
+      }
+      // A request still waiting for a decision is declined, not cancelled, so
+      // the customer is told and the request is closed properly (track D).
+      if (o.isPreorderRequest && o.preorderRequestStatus === "requested") {
+        throw new BusinessError("conflict", "This is a pre-order request. Decline it on the Pre-order requests screen.", 409);
       }
       const wasPaid = o.status === "paid";
 
@@ -1263,7 +1303,9 @@ export function saleRoutes(db: DbClient) {
     const rows = await db
       .select()
       .from(saleOrder)
-      .where(searchFilter ? and(eq(saleOrder.branchId, branchId), searchFilter) : eq(saleOrder.branchId, branchId))
+      // A pre-order request that staff have not accepted is not a sale (track D):
+      // it lives on the Pre-order requests screen only.
+      .where(and(eq(saleOrder.branchId, branchId), liveSaleOrder(), searchFilter))
       .orderBy(desc(saleOrder.createdAtLocal))
       .limit(200);
     // Attach customer name + phone so the Orders / Sales lists can show who
@@ -1356,9 +1398,15 @@ export function saleRoutes(db: DbClient) {
       })
       .from(saleOrderPackaging)
       .where(eq(saleOrderPackaging.saleOrderId, id));
+    // The rule the order's discount came from, so "Edit items" can preview how
+    // the discount changes (the server re-prices it the same way on save).
+    const [granted] = o.discountRuleId
+      ? await db.select().from(discountRule).where(eq(discountRule.id, o.discountRuleId))
+      : [];
     return c.json({
       data: {
         ...o,
+        discountRule: granted ? toPricingRule(granted) : null,
         items,
         packaging: packagingRows,
         customerName,

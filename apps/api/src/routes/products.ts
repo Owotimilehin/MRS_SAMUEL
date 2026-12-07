@@ -86,6 +86,10 @@ const UpdateProduct = z.object({
   shelf_life_hours: z.number().int().positive().optional(),
   display_order: z.number().int().optional(),
   is_active: z.boolean().optional(),
+  // Seasonal Blends: "Seasonal juice" and "In season now" switches. Out of
+  // season (seasonal and not in season) = cannot be ordered online.
+  is_seasonal: z.boolean().optional(),
+  in_season: z.boolean().optional(),
   ...ContentFields,
 });
 
@@ -305,6 +309,8 @@ export function productRoutes(db: DbClient) {
     if (body.shelf_life_hours !== undefined) updates.shelfLifeHours = body.shelf_life_hours;
     if (body.display_order !== undefined) updates.displayOrder = body.display_order;
     if (body.is_active !== undefined) updates.isActive = body.is_active;
+    if (body.is_seasonal !== undefined) updates.isSeasonal = body.is_seasonal;
+    if (body.in_season !== undefined) updates.inSeason = body.in_season;
 
     if (Object.keys(updates).length === 0) {
       return c.json({ data: existing });

@@ -104,12 +104,14 @@ describe("deriveJourney", () => {
     expect(j.steps.find((s) => s.key === "placed")?.at).toBe(base.created_at);
   });
 
-  it("preorder relabels the prep step", () => {
+  it("a factory-backed order (is_preorder) reads like any other order", () => {
+    const plain = deriveJourney({ ...base, delivery: { status: "searching_rider" } });
     const j = deriveJourney({
       ...base,
       is_preorder: true,
       delivery: { status: "searching_rider" },
     });
-    expect(j.steps.find((s) => s.key === "preparing")?.label).toBe("In production 🥤");
+    expect(j.steps.map((s) => s.label)).toEqual(plain.steps.map((s) => s.label));
+    expect(j.steps.some((s) => s.label.includes("production"))).toBe(false);
   });
 });

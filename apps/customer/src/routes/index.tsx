@@ -10,6 +10,7 @@ import { SiteShell } from "@/components/SiteShell";
 import { Hero } from "@/components/Hero";
 import { StockBanner } from "@/components/StockBanner";
 import { deriveStockSummary, sortByStock650 } from "@/lib/stock-summary";
+import { inSeasonNow } from "@/lib/stock-rule";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductDetail } from "@/components/ProductDetail";
 import { Benefits } from "@/components/Benefits";
@@ -47,7 +48,10 @@ export const Route = createFileRoute("/")({
 });
 
 function Page() {
-  const { products, posts, banner, instagram } = Route.useLoaderData();
+  const { products: allProducts, posts, banner, instagram } = Route.useLoaderData();
+  // An out-of-season juice cannot be ordered, so it is not put in front of
+  // customers here. It stays under Seasonal Blends on the juices page.
+  const products = inSeasonNow(allProducts);
   const [selected, setSelected] = useState<Product | null>(null);
   const classics = sortByStock650(products.filter((p) => p.category === "Classic")).slice(0, 8);
   const specials = sortByStock650(products.filter((p) => p.category === "Special"));

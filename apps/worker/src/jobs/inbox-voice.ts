@@ -1,27 +1,30 @@
 /**
- * Voice background jobs for the unified inbox.
+ * Voice background jobs for the unified inbox (suite spec 16, section 10).
  *
- *   processPendingRecordings – copy each Twilio recording into private R2,
- *     delete it from Twilio, then (when configured) transcribe and summarise.
+ *   processPendingRecordings – transcribe and summarise stored recordings
+ *     (when a provider is configured). Recordings arrive already uploaded by
+ *     the voice bridge, so there is no download step.
+ *   failStalePendingRecordings – a recording row still "pending" after 24
+ *     hours (the bridge never finished its upload) is marked failed (rule 17).
  *   sendMissedCallFollowups  – WhatsApp template to callers we missed.
+ *   createVoiceBridgeHealthCheck – every 5 minutes, is the voice server up?
+ *     One Telegram alert to the owner when it goes down, one when it is back.
  *
- * Both are safe to run every tick: they no-op when their providers are not
+ * All are safe to run every tick: they no-op when their providers are not
  * configured.
  */
 import { and, eq, gte, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { customer, inboxCall, inboxConversation, inboxMessage, inboxPhoneNumber, inboxRecording, type DbClient } from "@ms/db";
 import {
   InboxSendError,
-  deleteRecording,
-  downloadRecording,
   findOrOpenConversation,
   metaConfigFromEnv,
   publishInboxEvent,
   sendFromConversation,
+  signVoiceRequest,
   signalFor,
-  twilioRestConfigFromEnv,
-  type TwilioRestConfig,
 } from "@ms/domain";
+import { BridgeHealthResponse } from "@ms/shared";
 import { recordingStoreFromEnv, type RecordingStore } from "./inbox-recording-store.js";
 
 export interface JobLogger {
@@ -33,7 +36,7 @@ export interface JobLogger {
 // ── Pluggable providers ──────────────────────────────────────────────────────
 
 export interface Transcriber {
-  /** Plain-text transcript. For 2-channel audio, channel 1 = caller leg, 2 = staff leg (Twilio dual). */
+  /** Plain-text transcript. For 2-channel audio, channel 1 = customer leg, 2 = staff leg. */
   transcribe(bytes: Buffer, opts: { channels: number | null; contentType: string }): Promise<string>;
 }
 
@@ -61,7 +64,6 @@ export function transcriberFromEnv(env: NodeJS.ProcessEnv = process.env, logger?
 
 export interface RecordingJobDeps {
   store?: RecordingStore | null;
-  twilio?: TwilioRestConfig | null;
   transcriber?: Transcriber | null;
   /** The lead's Claude summariser. Ignored when LLM_API_KEY is unset and none is injected. */
   summariser?: Summariser | null;
@@ -71,14 +73,12 @@ export interface RecordingJobDeps {
 
 const MAX_ATTEMPTS = 5;
 
-/** inbox/recordings/YYYY/MM/<id>.mp3 (UTC month of the recording). */
-export function recordingStorageKey(id: string, createdAt: Date): string {
-  const yyyy = createdAt.getUTCFullYear();
-  const mm = String(createdAt.getUTCMonth() + 1).padStart(2, "0");
-  return `inbox/recordings/${yyyy}/${mm}/${id}.mp3`;
-}
-
 type RecordingRow = typeof inboxRecording.$inferSelect;
+
+/** The audio type of a stored recording, from its key (new ones are WAV; the Twilio era's were MP3). */
+export function recordingContentType(storageKey: string | null | undefined): string {
+  return /\.wav$/i.test(storageKey ?? "") ? "audio/wav" : "audio/mpeg";
+}
 
 export async function publishProcessed(db: DbClient, rec: RecordingRow): Promise<void> {
   const [row] = await db
@@ -90,7 +90,7 @@ export async function publishProcessed(db: DbClient, rec: RecordingRow): Promise
 }
 
 /**
- * Advance recordings through pending → stored → transcribed → summarised.
+ * Advance recordings through stored → transcribed → summarised.
  * Returns how many recordings moved forward at least one step.
  */
 export async function processPendingRecordings(
@@ -99,13 +99,11 @@ export async function processPendingRecordings(
   deps: RecordingJobDeps = {},
 ): Promise<number> {
   const store = deps.store !== undefined ? deps.store : recordingStoreFromEnv();
-  const twilio = deps.twilio !== undefined ? deps.twilio : twilioRestConfigFromEnv();
   const transcriber = deps.transcriber !== undefined ? deps.transcriber : transcriberFromEnv(process.env, logger);
   const summariser = deps.summariser !== undefined ? deps.summariser : null;
   const now = deps.now ?? new Date();
 
   const wanted: SQL[] = [];
-  if (store && twilio) wanted.push(eq(inboxRecording.status, "pending"));
   if (store && transcriber) wanted.push(eq(inboxRecording.status, "stored"));
   if (summariser) wanted.push(eq(inboxRecording.status, "transcribed"));
   if (wanted.length === 0) return 0;
@@ -120,38 +118,15 @@ export async function processPendingRecordings(
   let advanced = 0;
   for (const original of rows) {
     let rec = original;
-    let bytes: Buffer | null = null;
     let moved = false;
     try {
-      // 1. Twilio → R2, then delete from Twilio.
-      if (rec.status === "pending") {
-        if (!rec.twilioRecordingUrl) throw new Error("no recording URL from Twilio");
-        const dl = await downloadRecording(twilio!, rec.twilioRecordingUrl, { format: "mp3", channels: rec.channels });
-        const key = recordingStorageKey(rec.id, rec.createdAt);
-        await store!.put(key, dl.bytes, "audio/mpeg");
-        bytes = dl.bytes;
-        [rec] = (await db
-          .update(inboxRecording)
-          .set({ storageKey: key, status: "stored", lastError: null, processedAt: now })
-          .where(eq(inboxRecording.id, rec.id))
-          .returning()) as [RecordingRow];
-        moved = true;
-        try {
-          await deleteRecording(twilio!, rec.twilioRecordingSid);
-        } catch (err) {
-          // We hold our copy; a leftover at Twilio is a cost/privacy issue, not data loss.
-          logger.warn({ err, recordingId: rec.id }, "could not delete recording from Twilio");
-          await db
-            .update(inboxRecording)
-            .set({ lastError: `twilio delete: ${err instanceof Error ? err.message : String(err)}`.slice(0, 1000) })
-            .where(eq(inboxRecording.id, rec.id));
-        }
-      }
-
-      // 2. Transcribe.
+      // 1. Transcribe.
       if (rec.status === "stored" && transcriber && store) {
-        bytes ??= await store.get(rec.storageKey!);
-        const transcript = await transcriber.transcribe(bytes, { channels: rec.channels, contentType: "audio/mpeg" });
+        const bytes = await store.get(rec.storageKey!);
+        const transcript = await transcriber.transcribe(bytes, {
+          channels: rec.channels,
+          contentType: recordingContentType(rec.storageKey),
+        });
         [rec] = (await db
           .update(inboxRecording)
           .set({ transcript, status: "transcribed", lastError: null, processedAt: now })
@@ -160,7 +135,7 @@ export async function processPendingRecordings(
         moved = true;
       }
 
-      // 3. Summarise.
+      // 2. Summarise.
       if (rec.status === "transcribed" && summariser && rec.transcript) {
         const summary = await summariser.summariseCall(rec.transcript);
         [rec] = (await db
@@ -174,15 +149,8 @@ export async function processPendingRecordings(
       const message = err instanceof Error ? err.message : String(err);
       const attempts = rec.attempts + 1;
       logger.warn({ err, recordingId: rec.id, status: rec.status, attempts }, "recording processing failed");
-      await db
-        .update(inboxRecording)
-        .set({
-          attempts,
-          lastError: message.slice(0, 1000),
-          // Only a recording we never managed to copy is "failed"; later stages keep their status.
-          ...(rec.status === "pending" && attempts >= MAX_ATTEMPTS ? { status: "failed" as const } : {}),
-        })
-        .where(eq(inboxRecording.id, rec.id));
+      // Later stages keep their status; only the attempt count and the error change.
+      await db.update(inboxRecording).set({ attempts, lastError: message.slice(0, 1000) }).where(eq(inboxRecording.id, rec.id));
     }
     if (moved) {
       advanced++;
@@ -190,6 +158,121 @@ export async function processPendingRecordings(
     }
   }
   return advanced;
+}
+
+// ── Stale uploads (rule 17) ──────────────────────────────────────────────────
+
+/** A recording the bridge has not finished uploading after this long is given up on. */
+export const STALE_PENDING_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Mark recordings still "pending" after 24 hours as failed. The API still
+ * accepts a late "stored" from the bridge (which retries for 7 days), so a
+ * failed row can come back. Returns how many rows were marked.
+ */
+export async function failStalePendingRecordings(
+  db: DbClient,
+  logger: JobLogger,
+  opts: { now?: Date } = {},
+): Promise<number> {
+  const now = opts.now ?? new Date();
+  const rows = await db
+    .update(inboxRecording)
+    .set({ status: "failed", lastError: "upload not finished within 24 hours" })
+    .where(and(eq(inboxRecording.status, "pending"), lt(inboxRecording.createdAt, new Date(now.getTime() - STALE_PENDING_MS))))
+    .returning();
+  for (const rec of rows) {
+    logger.warn({ recordingId: rec.id, callId: rec.callId }, "recording upload never finished; marked failed");
+    await publishProcessed(db, rec);
+  }
+  return rows.length;
+}
+
+// ── Voice server health ──────────────────────────────────────────────────────
+
+/** Alert after this many failed checks in a row. */
+const HEALTH_FAILURES_BEFORE_ALERT = 2;
+const HEALTH_TIMEOUT_MS = 10_000;
+const TELEGRAM_MARKDOWN_RE = /[_*`[\]]/g;
+
+export interface VoiceBridgeHealthDeps {
+  env?: NodeJS.ProcessEnv;
+  fetchFn?: typeof fetch;
+  /** Sends one message to the owner (Telegram in production). */
+  notify: (text: string) => Promise<void>;
+}
+
+export type VoiceBridgeHealthResult = "not_configured" | "healthy" | "unhealthy" | "alerted_down" | "alerted_up";
+
+/**
+ * A health check with its own memory: call the returned function every 5
+ * minutes. After 2 failures in a row it sends one "down" message; when the
+ * bridge answers healthy again it sends one "back" message. Nothing in
+ * between, so no alert spam. A no-op when VOICE_BRIDGE_URL is not set.
+ * If a message fails to send, the state is not changed, so it is tried again
+ * on the next check.
+ */
+export function createVoiceBridgeHealthCheck(logger: JobLogger, deps: VoiceBridgeHealthDeps) {
+  let failures = 0;
+  let down = false;
+  return async function checkVoiceBridgeHealth(): Promise<VoiceBridgeHealthResult> {
+    const env = deps.env ?? process.env;
+    const base = env.VOICE_BRIDGE_URL?.trim().replace(/\/+$/, "");
+    if (!base) return "not_configured";
+    const secret = env.VOICE_BRIDGE_SECRET?.trim();
+
+    let healthy = false;
+    let detail = "";
+    try {
+      const res = await (deps.fetchFn ?? fetch)(`${base}/health`, {
+        headers: secret ? signVoiceRequest(secret, "") : {},
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        detail = `answered ${res.status}`;
+      } else {
+        const body = BridgeHealthResponse.safeParse(await res.json().catch(() => null));
+        healthy = body.success && body.data.ok;
+        if (!healthy) {
+          detail = body.success
+            ? `asterisk ${body.data.asterisk === false ? "down" : "up"}, trunk ${body.data.trunk === false ? "down" : "up"}`
+            : "unreadable answer";
+        }
+      }
+    } catch (err) {
+      detail = err instanceof Error ? err.message : String(err);
+    }
+
+    if (healthy) {
+      failures = 0;
+      if (!down) return "healthy";
+      try {
+        await deps.notify("Phone line: the voice server is answering again. Calls are getting through.");
+        down = false;
+        logger.info({}, "voice bridge recovered; owner told");
+        return "alerted_up";
+      } catch (err) {
+        logger.warn({ err }, "voice bridge recovered but the alert could not be sent");
+        return "healthy";
+      }
+    }
+
+    failures++;
+    logger.warn({ failures, detail }, "voice bridge health check failed");
+    if (down || failures < HEALTH_FAILURES_BEFORE_ALERT) return "unhealthy";
+    // Telegram reads the message as Markdown: keep its special characters out of the detail.
+    const safeDetail = detail.replace(TELEGRAM_MARKDOWN_RE, " ").slice(0, 120);
+    try {
+      await deps.notify(
+        `Phone line alert: the voice server is not answering (${safeDetail}). Callers may not get through until it is back.`,
+      );
+      down = true;
+      return "alerted_down";
+    } catch (err) {
+      logger.warn({ err }, "voice bridge is down but the alert could not be sent");
+      return "unhealthy";
+    }
+  };
 }
 
 // ── Missed-call follow-up ────────────────────────────────────────────────────

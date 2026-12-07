@@ -8,9 +8,13 @@ import { toast } from "../../lib/toast.js";
 /**
  * Upload / preview / remove a recorded greeting (MP3 or WAV, max 5 MB) for a
  * phone menu, a menu option or a number's after-hours message. `audioKey` is
- * the storage key saved with the form; null means "read the typed text out
- * with a computer voice". The key is only stored once the form is saved.
+ * the storage key saved with the form; null means "play the standard recorded
+ * message" (the typed text is a note for staff only: there is no computer
+ * voice, suite spec 16, 5.5). The key is only stored once the form is saved.
  */
+
+/** Shown under each typed greeting that has a recording upload (suite spec 16, 5.5). */
+export const GREETING_RECORDING_HINT = "Callers hear the recording. Add one, or the standard message plays.";
 export function GreetingUpload({
   audioKey,
   onChange,
@@ -101,7 +105,7 @@ export function GreetingUpload({
             <audio controls autoPlay src={preview} style={{ width: "100%", maxWidth: 360 }} onError={() => setPreview(null)} />
           )}
           <span className="field__hint">
-            Callers hear this recording for {what}. Remove it to go back to the typed text, read by a computer voice.
+            Callers hear this recording for {what}. Remove it to go back to the standard message.
           </span>
         </>
       ) : (
@@ -116,7 +120,7 @@ export function GreetingUpload({
             <Upload size={13} /> {busy ? "Uploading…" : "Upload a recording (MP3 or WAV)"}
           </button>
           <span className="field__hint">
-            Optional, up to 5 MB. Without a recording, the typed text is read by a computer voice.
+            Optional, up to 5 MB. Without a recording, a standard recorded message plays.
           </span>
         </>
       )}

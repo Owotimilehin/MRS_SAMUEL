@@ -46,7 +46,8 @@ const NumberBody = z.object({
   waba_id: z.string().max(40).nullable().optional(),
   wa_phone_number_id: z.string().max(40).nullable().optional(),
   wa_fallback_number_id: Uuid.nullable().optional(),
-  voice_provider: z.string().max(40).nullable().optional(),
+  /** Calls run on PressOne through our Asterisk voice server (suite spec 16), or not at all. */
+  voice_provider: z.enum(["asterisk"]).nullable().optional(),
   inbound_match: z.string().max(80).nullable().optional(),
   max_concurrent_calls: z.number().int().positive().max(1000).nullable().optional(),
   default_team_id: Uuid.nullable().optional(),

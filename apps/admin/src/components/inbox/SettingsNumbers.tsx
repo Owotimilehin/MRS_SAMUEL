@@ -7,7 +7,7 @@ import { ConfirmModal } from "../ConfirmModal.js";
 import { settingsApi, settingsKeys, type NumberInput } from "../../lib/inbox-settings-api.js";
 import { inboxApi, inboxKeys } from "../../lib/inbox-api.js";
 import { toast } from "../../lib/toast.js";
-import { GreetingUpload } from "./GreetingUpload.js";
+import { GREETING_RECORDING_HINT, GreetingUpload } from "./GreetingUpload.js";
 import { headerMediaLabel, templateNeeds } from "@ms/shared";
 import {
   afterHoursHelp,
@@ -20,6 +20,9 @@ import {
   templateCategoryLabel,
 } from "../../lib/inbox-logic.js";
 import type { PhoneNumberRow } from "../../lib/inbox-types.js";
+
+/** "" = no phone provider: the number takes no calls. */
+type VoiceProviderChoice = "asterisk" | "";
 
 const CHANNEL_LABEL = { both: "WhatsApp + calls", whatsapp: "WhatsApp only", voice: "Calls only" } as const;
 
@@ -188,7 +191,8 @@ function NumberForm({
     waba_id: row?.wabaId ?? "",
     wa_phone_number_id: row?.waPhoneNumberId ?? "",
     wa_fallback_number_id: row?.waFallbackNumberId ?? "",
-    voice_provider: row?.voiceProvider ?? "twilio",
+    // Calls run on PressOne through our Asterisk voice server, or not at all (suite spec 16).
+    voice_provider: (row ? (row.voiceProvider === "asterisk" ? "asterisk" : "") : "asterisk") as VoiceProviderChoice,
     inbound_match: row?.inboundMatch ?? "",
     max_concurrent_calls: row?.maxConcurrentCalls != null ? String(row.maxConcurrentCalls) : "",
     default_team_id: row?.defaultTeamId ?? "",
@@ -216,7 +220,7 @@ function NumberForm({
       waba_id: blankToNull(f.waba_id),
       wa_phone_number_id: blankToNull(f.wa_phone_number_id),
       wa_fallback_number_id: blankToNull(f.wa_fallback_number_id),
-      voice_provider: blankToNull(f.voice_provider),
+      voice_provider: f.voice_provider === "asterisk" ? "asterisk" : null,
       inbound_match: blankToNull(f.inbound_match),
       max_concurrent_calls: max,
       default_team_id: blankToNull(f.default_team_id),
@@ -296,12 +300,19 @@ function NumberForm({
             <div className="ibx-grid2">
               <label className="field">
                 <span className="field__label">Phone provider</span>
-                <input className="input" value={f.voice_provider} onChange={(e) => set("voice_provider", e.target.value)} />
+                <select
+                  className="select"
+                  value={f.voice_provider}
+                  onChange={(e) => set("voice_provider", e.target.value as VoiceProviderChoice)}
+                >
+                  <option value="asterisk">PressOne (Asterisk)</option>
+                  <option value="">None: this number takes no calls</option>
+                </select>
               </label>
               <label className="field">
                 <span className="field__label">Incoming call match</span>
                 <input className="input" value={f.inbound_match} placeholder="Usually the number itself" onChange={(e) => set("inbound_match", e.target.value)} />
-                <span className="field__hint">The "To" value the phone provider sends for this number.</span>
+                <span className="field__hint">The number exactly as PressOne sends it on an incoming call.</span>
               </label>
               <label className="field">
                 <span className="field__label">Max calls at once</span>
@@ -357,6 +368,7 @@ function NumberForm({
             onChange={(e) => set("after_hours_text", e.target.value)}
           />
           <span className="field__hint">{afterHoursHelp(f.channels)}</span>
+          {voice && <span className="field__hint">{GREETING_RECORDING_HINT}</span>}
           {!f.hours_profile_id && <span className="field__hint">Add opening hours for this to be used.</span>}
         </label>
         {voice && (

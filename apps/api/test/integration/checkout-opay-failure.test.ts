@@ -24,7 +24,7 @@ describe("checkout when OPay cannot open a payment page", () => {
     const t = await makeTestApp();
     ({ app, db, container } = t);
     ({ branchId, productId, variantId } = await seedCatalog(db));
-    await addBranchStock(db, { branchId, productId, qty: 50 });
+    await addBranchStock(db, { branchId, productId, variantId, qty: 50 });
   }, 120_000);
 
   afterAll(async () => {

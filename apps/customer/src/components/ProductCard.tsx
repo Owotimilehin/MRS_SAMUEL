@@ -3,7 +3,7 @@ import { ShoppingCart } from "lucide-react";
 import type { Product } from "@/lib/api/mappers";
 import { getFruitFor } from "@/lib/visuals";
 import { quickAddSize } from "@/lib/cart";
-import { deliveryPromise } from "@/lib/availability-label";
+import { isOutOfSeason, sizeAvailable } from "@/lib/stock-rule";
 import { IMG_SIZE, webpSrc } from "@/lib/media";
 
 interface Props {
@@ -16,7 +16,8 @@ export function ProductCard({ product, onClick, index }: Props) {
   const { palette } = product;
   const fruit = getFruitFor(product.id, product.cluster);
   const featuredSize = quickAddSize(product);
-  const featuredStock = product.availableBySize[featuredSize] ?? 0;
+  const featuredStock = sizeAvailable(product, featuredSize);
+  const outOfSeason = isOutOfSeason(product);
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
@@ -80,9 +81,11 @@ export function ProductCard({ product, onClick, index }: Props) {
             className="mt-1.5 text-[11px] font-semibold"
             style={{ color: featuredStock > 0 ? "var(--brand)" : palette.accent }}
           >
-            {featuredStock > 0
-              ? `${featuredSize} · ${featuredStock} in stock`
-              : `${featuredSize} · ${deliveryPromise(featuredSize, 0)}`}
+            {outOfSeason
+              ? "Out of season · Back when the fruit is"
+              : featuredStock > 0
+                ? `${featuredSize} · ${featuredStock} in stock`
+                : `${featuredSize} · Sold out`}
           </p>
         </div>
         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
@@ -96,7 +99,7 @@ export function ProductCard({ product, onClick, index }: Props) {
             onClick={onClick}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white transition hover:scale-105 active:scale-95"
             style={{ background: palette.accent }}
-            aria-label={`Add ${product.name} to cart`}
+            aria-label={featuredStock > 0 ? `Add ${product.name} to cart` : `View ${product.name}`}
           >
             <ShoppingCart className="h-4 w-4" />
           </button>

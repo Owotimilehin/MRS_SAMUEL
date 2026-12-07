@@ -39,7 +39,7 @@ function useCaller(phone: string | null, enabled: boolean) {
 /**
  * Global phone controls, mounted in the Shell for people who can answer or make
  * calls: an availability switch, the ringing popup, in-call controls and a
- * dialler. The Twilio SDK only loads once it's actually needed.
+ * dialler. The phone library (SIP.js) only loads once it's actually needed.
  */
 export function CallBar(): JSX.Element | null {
   const can = useCan();

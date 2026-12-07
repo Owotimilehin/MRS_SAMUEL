@@ -3,7 +3,7 @@ import { CAPABILITIES, ROLE_DEFAULTS, type AdminRole, type Capability } from "@m
 const GROUPS: { heading: string; caps: Capability[] }[] = [
   { heading: "Users", caps: ["users.manage"] },
   { heading: "Approvals", caps: ["close.approve", "returns.approve", "transfers.adjust", "variance.settle", "shrinkage.view"] },
-  { heading: "Catalog", caps: ["products.manage", "prices.manage"] },
+  { heading: "Catalog", caps: ["products.manage", "prices.manage", "discounts.manage"] },
   { heading: "Business config", caps: ["branches.manage", "zones.manage", "settings.manage"] },
   { heading: "Content", caps: ["blog.manage", "marketing.manage"] },
   { heading: "Bookkeeping", caps: ["expenses.view", "expenses.write", "expenses.branch_write", "finance.daily", "finance.view"] },
@@ -32,6 +32,7 @@ const LABEL: Record<Capability, string> = {
   "shrinkage.view": "View shrinkage report",
   "products.manage": "Manage products",
   "prices.manage": "Manage prices",
+  "discounts.manage": "Create and change discounts (owner)",
   "branches.manage": "Manage branches & factories",
   "zones.manage": "Manage delivery zones",
   "settings.manage": "Manage settings",

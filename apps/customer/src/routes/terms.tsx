@@ -30,7 +30,7 @@ const sections: PolicySection[] = [
     ],
     bullets: [
       "Bottle sizes and prices are shown on each product page and may change over time.",
-      "Some flavours and sizes are made to order or available by preorder only. Where that is the case, it is stated at checkout.",
+      "If a flavour or size is sold out or out of season, you can send a pre-order request. Nothing is charged until we accept it and confirm the date.",
       "Availability depends on the fruit we can source fresh that day, so a flavour may sell out or pause without notice.",
     ],
   },
@@ -48,8 +48,8 @@ const sections: PolicySection[] = [
   {
     heading: "Orders & delivery",
     body: [
-      "Once your order is confirmed we prepare it fresh. Delivery timing depends on your location and whether the item is in stock or being made to order.",
-      "Full details are on our Delivery Information page. In short: we deliver within Lagos, in-stock orders go out the same or next morning, and preorders are delivered on the scheduled date.",
+      "Once your order is confirmed we prepare it fresh. Delivery timing depends on your location and when you order.",
+      "Full details are on our Delivery Information page. In short: we deliver within Lagos, orders go out the same day or next morning, and accepted pre-order requests are delivered on the date we confirm.",
     ],
   },
   {

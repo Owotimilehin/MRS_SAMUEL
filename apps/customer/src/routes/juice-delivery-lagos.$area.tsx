@@ -1,6 +1,7 @@
 import { createFileRoute, notFound, Link } from "@tanstack/react-router";
 import { fetchProducts } from "@/lib/api/server-fns";
 import { sortByStock650 } from "@/lib/stock-summary";
+import { inSeasonNow } from "@/lib/stock-rule";
 import { LocalLanding } from "@/components/LocalLanding";
 import { SiteShell } from "@/components/SiteShell";
 import { findArea, type DeliveryArea } from "@/lib/areas";
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/juice-delivery-lagos/$area")({
     const area = findArea(params.area);
     if (!area) throw notFound();
     const products = await fetchProducts().catch(() => []); // page content is static; never 500 over the juice grid
-    return { area, products: sortByStock650(products).slice(0, 8) };
+    return { area, products: sortByStock650(inSeasonNow(products)).slice(0, 8) };
   },
   head: ({ loaderData }) => {
     const a = loaderData?.area;

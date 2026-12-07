@@ -1,0 +1,43 @@
+# wsproxy: the only door from the internet to Asterisk's HTTP server.
+#
+# The Cloudflare Tunnel's public hostname for the browser phone
+# (https://<PBX_SIP_HOST>) points at http://127.0.0.1:8089. Cloudflare
+# terminates TLS; this proxy speaks plain HTTP on localhost only.
+#
+#   /ws       -> 127.0.0.1:8088/ws (Asterisk SIP over WebSocket)
+#   anything  -> 404 (above all /ari, which must never be reachable)
+#
+# No automatic HTTPS, no admin API, nothing written to disk.
+
+{
+	auto_https off
+	admin off
+	persist_config off
+	servers {
+		protocols h1
+	}
+}
+
+:8089 {
+	bind 127.0.0.1
+
+	handle /ws {
+		reverse_proxy 127.0.0.1:8088 {
+			# A SIP registration keeps one WebSocket open for hours. Caddy
+			# sets no time limit on an upgraded connection by default; these
+			# make that explicit and keep it when the config is reloaded.
+			stream_timeout 0
+			stream_close_delay 5m
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond 404
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

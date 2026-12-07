@@ -10,6 +10,8 @@ import {
   catalogueChatOrder,
   catalogueLink,
   customer,
+  discountRule,
+  factory,
   inboxConversation,
   inboxMessage,
   inboxPhoneNumber,
@@ -849,8 +851,23 @@ describe("selling in WhatsApp chat", () => {
     expect(await labels()).toEqual(["vip", "order"]);
   });
 
-  it("an out-of-stock size makes the order a preorder, exactly as on the storefront", async () => {
+  // December 2026 stock rule, exactly as on the storefront: a size the shop
+  // and the factory cannot cover is refused; one the factory covers is placed
+  // as a factory-backed order (is_preorder, no stock held at the shop).
+  it("a sold-out size is refused (409 out_of_stock); with factory stock it becomes a factory-backed order", async () => {
     const { cart, conv } = await sendCart([{ variantId: pine650, quantity: 1, price: 2800 }]);
+    const refused = await call(agent, "POST", `/inbox/chat-orders/${cart.id}/place`, placeBody([{ variant_id: pine650, quantity: 1 }], { delivery_fee_ngn: 0 }));
+    expect(refused.status).toBe(409);
+    const err = ((await refused.json()) as { error: { code: string; details: { lines: Array<{ variant_id: string; wanted: number; available: number }> } } }).error;
+    expect(err.code).toBe("out_of_stock");
+    expect(err.details.lines).toEqual([expect.objectContaining({ variant_id: pine650, wanted: 1, available: 0 })]);
+    expect(await ordersOf(conv.customerId)).toHaveLength(0);
+    expect((await cartRow(cart.id)).state).toBe("new");
+
+    const [fac] = await db.insert(factory).values({ name: "Chat Test Factory" }).returning();
+    const [pv] = await db.select().from(productVariant).where(eq(productVariant.id, pine650));
+    await db.insert(stockLedger).values({ locationType: "factory", locationId: fac!.id, productId: pv!.productId, variantId: pine650, delta: 2, sourceType: "opening_balance", sourceId: uuid() });
+
     const res = await call(agent, "POST", `/inbox/chat-orders/${cart.id}/place`, placeBody([{ variant_id: pine650, quantity: 1 }], { delivery_fee_ngn: 0 }));
     expect(((await res.json()) as Placed).data).toMatchObject({ is_preorder: true, total_ngn: 2800 });
     const [order] = await ordersOf(conv.customerId);
@@ -1179,5 +1196,44 @@ describe("selling in WhatsApp chat", () => {
     // Opening it again does not make a second one.
     await call(agent, "GET", `/inbox/chat-orders?conversation_id=${conv.id}`);
     expect(await cartsOf(conv.id)).toHaveLength(1);
+  });
+
+  // ── Discounts (website updates Dec 2026, track C) ──────────────────────────
+
+  it("a chat order gets the best rule switched on for chat, never a website-only one; the payment message shows it", async () => {
+    // Website-only would give more (₦2,000 off) but must not apply in chat; the chat rule gives 10%.
+    const rules = await db
+      .insert(discountRule)
+      .values([
+        { name: "Website deal", kind: "amount", minBottles: 2, amountOffNgn: 2000, appliesOnline: true, appliesChat: false },
+        { name: "Chat 10% off", kind: "percent", minBottles: 3, percentOff: 10, appliesOnline: false, appliesChat: true },
+      ])
+      .returning();
+    try {
+      const { cart, conv } = await sendCart([{ variantId: pine330, quantity: 3 }]);
+      // The card hands the dialog the chat rules only, for its preview.
+      const card = (await (await call(agent, "GET", `/inbox/chat-orders?conversation_id=${conv.id}`)).json()) as { discount_rules: { name: string }[] };
+      expect(card.discount_rules.map((r) => r.name)).toEqual(["Chat 10% off"]);
+
+      const res = await call(agent, "POST", `/inbox/chat-orders/${cart.id}/place`, placeBody([{ variant_id: pine330, quantity: 3 }]));
+      expect(res.status).toBe(201);
+      const { data } = (await res.json()) as Placed;
+      // 3 x 1,500 = 4,500; 10% = 450 off; + 500 delivery.
+      expect(data.total_ngn).toBe(4550);
+      const [order] = await ordersOf(conv.customerId);
+      expect(order).toMatchObject({ subtotalNgn: 4500, discountNgn: 450, discountLabel: "Chat 10% off", discountRuleId: rules[1]!.id, deliveryFeeNgn: 500, totalNgn: 4550 });
+      const pay = interactiveOf(sentMessages()[0]!);
+      expect(pay.body!.text).toContain("— ₦4,500\nChat 10% off: -₦450\nDelivery: ₦500\nTotal: ₦4,550\n");
+      const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.action, "chat_order.place"), eq(auditLog.entityId, cart.id)));
+      expect(audit!.afterJson).toMatchObject({ total_ngn: 4550, discount_ngn: 450 });
+
+      // Two bottles: below the chat rule, and the website rule is off for chat, so no discount.
+      const small = await sendCart([{ variantId: pine330, quantity: 2 }]);
+      await call(agent, "POST", `/inbox/chat-orders/${small.cart.id}/place`, placeBody([{ variant_id: pine330, quantity: 2 }]));
+      const [plain] = await ordersOf(small.conv.customerId);
+      expect(plain).toMatchObject({ subtotalNgn: 3000, discountNgn: 0, discountRuleId: null, discountLabel: null, totalNgn: 3500 });
+    } finally {
+      await db.update(discountRule).set({ deletedAt: new Date(), isActive: false });
+    }
   });
 });

@@ -7,6 +7,7 @@ import { sortByStock650 } from "@/lib/stock-summary";
 import { SiteShell } from "@/components/SiteShell";
 import { PageHero } from "@/components/PageHero";
 import { formatNaira, quickAddSize, useCart } from "@/lib/cart";
+import { isOutOfSeason, isSoldOut, preorderRequestHref } from "@/lib/stock-rule";
 import bottleSunrise from "@/assets/bottle-sunrise.webp";
 import { seo, breadcrumbLd } from "@/lib/seo";
 import { IMG_SIZE, webpSrc } from "@/lib/media";
@@ -87,6 +88,33 @@ function Page() {
                     <div className="font-display text-xl font-semibold" style={{ color: p.palette.accent }}>
                       {formatNaira(p.prices[quickAddSize(p)])}
                     </div>
+                    {isOutOfSeason(p) ? (
+                      <span className="rounded-full bg-black/10 px-3 py-1.5 text-xs font-semibold text-[color:var(--brand)]/60">
+                        Out of season
+                      </span>
+                    ) : isSoldOut(p) ? (
+                      <div className="flex flex-col items-end gap-1">
+                        <button
+                          type="button"
+                          disabled
+                          className="rounded-full bg-black/10 px-3 py-1.5 text-xs font-semibold text-[color:var(--brand)]/60 cursor-not-allowed"
+                        >
+                          Sold out
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            // The card is a link to the juice; this goes to the request form instead.
+                            e.preventDefault();
+                            e.stopPropagation();
+                            window.location.assign(preorderRequestHref(p.id));
+                          }}
+                          className="text-xs font-semibold underline underline-offset-2 text-[color:var(--brand)] hover:text-[color:var(--brand-orange)]"
+                        >
+                          Request a pre-order
+                        </button>
+                      </div>
+                    ) : (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -100,6 +128,7 @@ function Page() {
                     >
                       <ShoppingCart className="h-4 w-4" />
                     </button>
+                    )}
                   </div>
                 </div>
               </Link>

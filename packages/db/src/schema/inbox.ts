@@ -17,7 +17,7 @@ import { adminUser } from "./admin-user.js";
 import { customer } from "./customer.js";
 
 /**
- * Unified inbox: WhatsApp (Meta Cloud API) + voice (Twilio) in one timeline per
+ * Unified inbox: WhatsApp (Meta Cloud API) + voice (PressOne + Asterisk) in one timeline per
  * customer. Everything lives under the `inbox_` prefix so it stays clearly apart
  * from the shop's order/stock tables.
  *
@@ -64,7 +64,8 @@ export const inboxRecordingStatus = pgEnum("inbox_recording_status", [
   "deleted",
 ]);
 export const inboxIvrAction = pgEnum("inbox_ivr_action", ["ring_team", "voicemail", "play"]);
-export const inboxWebhookSource = pgEnum("inbox_webhook_source", ["meta", "twilio"]);
+/** "twilio" is history (no longer written); "asterisk" = the voice bridge (suite spec 16). */
+export const inboxWebhookSource = pgEnum("inbox_webhook_source", ["meta", "twilio", "asterisk"]);
 
 // ── Teams ────────────────────────────────────────────────────────────────────
 
@@ -182,8 +183,9 @@ export const inboxPhoneNumber = pgTable(
     qualityRating: text("quality_rating"),
     messagingLimit: text("messaging_limit"),
     waFallbackNumberId: uuid("wa_fallback_number_id"),
+    /** "asterisk" (PressOne through our voice server) or null. Older rows may still say "twilio". */
     voiceProvider: text("voice_provider"),
-    /** The value that identifies this number on an incoming call (Twilio "To"). */
+    /** The value that identifies this number on an incoming call (the called number as the trunk sends it). */
     inboundMatch: text("inbound_match"),
     maxConcurrentCalls: integer("max_concurrent_calls"),
     defaultTeamId: uuid("default_team_id").references(() => inboxTeam.id),
@@ -413,7 +415,10 @@ export const inboxCall = pgTable(
       .notNull()
       .references(() => inboxPhoneNumber.id),
     teamId: uuid("team_id").references(() => inboxTeam.id),
-    twilioCallSid: text("twilio_call_sid").notNull().unique(),
+    /** Asterisk's linkedid for the call (suite spec 16). Older rows carry their Twilio CallSid. */
+    providerCallId: text("provider_call_id").notNull().unique("uq_inbox_call_provider_call_id"),
+    /** @deprecated Twilio era only; never written by new code. Dropped by a later clean-up migration. */
+    twilioCallSid: text("twilio_call_sid").unique(),
     direction: inboxDirection("direction").notNull(),
     fromE164: text("from_e164").notNull(),
     toE164: text("to_e164").notNull(),
@@ -440,7 +445,11 @@ export const inboxRecording = pgTable(
     callId: uuid("call_id")
       .notNull()
       .references(() => inboxCall.id),
-    twilioRecordingSid: text("twilio_recording_sid").notNull().unique(),
+    /** "<linkedid>:<kind>:<n>" from the voice bridge (suite spec 16). Older rows carry their Twilio RecordingSid. */
+    providerRecordingId: text("provider_recording_id").notNull().unique("uq_inbox_recording_provider_id"),
+    /** @deprecated Twilio era only; never written by new code. Dropped by a later clean-up migration. */
+    twilioRecordingSid: text("twilio_recording_sid").unique(),
+    /** @deprecated Twilio era only; never written by new code. Dropped by a later clean-up migration. */
     twilioRecordingUrl: text("twilio_recording_url"),
     kind: inboxRecordingKind("kind").notNull(),
     status: inboxRecordingStatus("status").notNull().default("pending"),

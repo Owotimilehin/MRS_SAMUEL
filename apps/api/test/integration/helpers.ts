@@ -5,7 +5,7 @@ import postgres from "postgres";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { createDbClient, adminUser, assertNonProdDb, branch, product, productVariant, productPrice, stockLedger, saleOrder } from "@ms/db";
+import { createDbClient, adminUser, assertNonProdDb, branch, product, productVariant, productPrice, stockLedger, saleOrder, factory } from "@ms/db";
 import { hashPassword } from "../../src/auth/argon.js";
 import type { AdminRole, Capability } from "@ms/shared";
 import type { Hono } from "hono";
@@ -13,13 +13,47 @@ import type { Hono } from "hono";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(__dirname, "../../../../packages/db/migrations");
 
+/**
+ * Where the test database comes from. Normally a throwaway Postgres container
+ * (needs Docker). On a machine without Docker, set ITEST_PG_URL to a local
+ * Postgres server's admin URL (e.g. postgres://me@localhost:5432/postgres) and
+ * each suite gets its own freshly created database on that server instead,
+ * dropped again on container.stop(). CI never sets it, so CI is unchanged.
+ */
+async function startTestPostgres(): Promise<{ container: StartedPostgreSqlContainer; url: string }> {
+  const adminUrl = process.env.ITEST_PG_URL;
+  if (!adminUrl) {
+    const container = await new PostgreSqlContainer("postgres:16-alpine").start();
+    return { container, url: container.getConnectionUri() };
+  }
+  assertNonProdDb(adminUrl);
+  const name = `itest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
+  await admin.unsafe(`CREATE DATABASE "${name}"`);
+  await admin.end();
+  const u = new URL(adminUrl);
+  u.pathname = `/${name}`;
+  const url = u.toString();
+  const local = {
+    getConnectionUri: () => url,
+    stop: async () => {
+      const a = postgres(adminUrl, { max: 1, onnotice: () => {} });
+      try {
+        await a.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      } finally {
+        await a.end();
+      }
+    },
+  };
+  return { container: local as unknown as StartedPostgreSqlContainer, url };
+}
+
 export async function setupTestDb(): Promise<{
   container: StartedPostgreSqlContainer;
   url: string;
   db: ReturnType<typeof createDbClient>;
 }> {
-  const container = await new PostgreSqlContainer("postgres:16-alpine").start();
-  const url = container.getConnectionUri();
+  const { container, url } = await startTestPostgres();
   assertNonProdDb(url);
   const sql = postgres(url, { max: 1 });
   await migrate(drizzle(sql), { migrationsFolder });
@@ -175,20 +209,52 @@ export async function setOnlineDefaultBranch(
   await db.update(branch).set({ isOnlineDefault: true }).where(eq(branch.id, branchId));
 }
 
-/** Insert a raw branch stock ledger row (opening_balance source). */
+/**
+ * Insert a raw branch stock ledger row (opening_balance source). Without
+ * variantId the row is variant-less (legacy, product-level); online orders
+ * and the public catalogue count stock per size, so pass variantId there.
+ */
 export async function addBranchStock(
   db: ReturnType<typeof createDbClient>,
-  opts: { branchId: string; productId: string; qty: number },
+  opts: { branchId: string; productId: string; qty: number; variantId?: string },
 ): Promise<void> {
   const { v4: uuid } = await import("uuid");
   await db.insert(stockLedger).values({
     locationType: "branch",
     locationId: opts.branchId,
     productId: opts.productId,
+    variantId: opts.variantId ?? null,
     delta: opts.qty,
     sourceType: "opening_balance",
     sourceId: uuid(),
   });
+}
+
+/**
+ * Create an active factory holding `qty` bottles of one size (opening_balance
+ * ledger row). Pass factoryId to add to an existing factory. Returns its id.
+ */
+export async function addFactoryStock(
+  db: ReturnType<typeof createDbClient>,
+  opts: { productId: string; variantId: string; qty: number; factoryId?: string },
+): Promise<string> {
+  const { v4: uuid } = await import("uuid");
+  let factoryId = opts.factoryId;
+  if (!factoryId) {
+    const [f] = await db.insert(factory).values({ name: `Test Factory ${uuid().slice(0, 6)}` }).returning();
+    if (!f) throw new Error("addFactoryStock: factory insert failed");
+    factoryId = f.id;
+  }
+  await db.insert(stockLedger).values({
+    locationType: "factory",
+    locationId: factoryId,
+    productId: opts.productId,
+    variantId: opts.variantId,
+    delta: opts.qty,
+    sourceType: "opening_balance",
+    sourceId: uuid(),
+  });
+  return factoryId;
 }
 
 export async function seedUser(

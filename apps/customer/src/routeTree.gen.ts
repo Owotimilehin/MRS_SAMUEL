@@ -16,6 +16,7 @@ import { Route as ShopRouteImport } from './routes/shop'
 import { Route as ReturnsRouteImport } from './routes/returns'
 import { Route as QrRouteImport } from './routes/qr'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as PreOrderRouteImport } from './routes/pre-order'
 import { Route as JuicesRouteImport } from './routes/juices'
 import { Route as IgRouteImport } from './routes/ig'
 import { Route as GiftsRouteImport } from './routes/gifts'
@@ -68,6 +69,11 @@ const QrRoute = QrRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PreOrderRoute = PreOrderRouteImport.update({
+  id: '/pre-order',
+  path: '/pre-order',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JuicesRoute = JuicesRouteImport.update({
@@ -173,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/gifts': typeof GiftsRoute
   '/ig': typeof IgRoute
   '/juices': typeof JuicesRouteWithChildren
+  '/pre-order': typeof PreOrderRoute
   '/privacy': typeof PrivacyRoute
   '/qr': typeof QrRoute
   '/returns': typeof ReturnsRoute
@@ -198,6 +205,7 @@ export interface FileRoutesByTo {
   '/events-juice-lagos': typeof EventsJuiceLagosRoute
   '/gifts': typeof GiftsRoute
   '/ig': typeof IgRoute
+  '/pre-order': typeof PreOrderRoute
   '/privacy': typeof PrivacyRoute
   '/qr': typeof QrRoute
   '/returns': typeof ReturnsRoute
@@ -226,6 +234,7 @@ export interface FileRoutesById {
   '/gifts': typeof GiftsRoute
   '/ig': typeof IgRoute
   '/juices': typeof JuicesRouteWithChildren
+  '/pre-order': typeof PreOrderRoute
   '/privacy': typeof PrivacyRoute
   '/qr': typeof QrRoute
   '/returns': typeof ReturnsRoute
@@ -255,6 +264,7 @@ export interface FileRouteTypes {
     | '/gifts'
     | '/ig'
     | '/juices'
+    | '/pre-order'
     | '/privacy'
     | '/qr'
     | '/returns'
@@ -280,6 +290,7 @@ export interface FileRouteTypes {
     | '/events-juice-lagos'
     | '/gifts'
     | '/ig'
+    | '/pre-order'
     | '/privacy'
     | '/qr'
     | '/returns'
@@ -307,6 +318,7 @@ export interface FileRouteTypes {
     | '/gifts'
     | '/ig'
     | '/juices'
+    | '/pre-order'
     | '/privacy'
     | '/qr'
     | '/returns'
@@ -335,6 +347,7 @@ export interface RootRouteChildren {
   GiftsRoute: typeof GiftsRoute
   IgRoute: typeof IgRoute
   JuicesRoute: typeof JuicesRouteWithChildren
+  PreOrderRoute: typeof PreOrderRoute
   PrivacyRoute: typeof PrivacyRoute
   QrRoute: typeof QrRoute
   ReturnsRoute: typeof ReturnsRoute
@@ -396,6 +409,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pre-order': {
+      id: '/pre-order'
+      path: '/pre-order'
+      fullPath: '/pre-order'
+      preLoaderRoute: typeof PreOrderRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/juices': {
@@ -564,6 +584,7 @@ const rootRouteChildren: RootRouteChildren = {
   GiftsRoute: GiftsRoute,
   IgRoute: IgRoute,
   JuicesRoute: JuicesRouteWithChildren,
+  PreOrderRoute: PreOrderRoute,
   PrivacyRoute: PrivacyRoute,
   QrRoute: QrRoute,
   ReturnsRoute: ReturnsRoute,

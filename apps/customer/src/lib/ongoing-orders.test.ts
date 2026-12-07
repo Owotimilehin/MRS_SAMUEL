@@ -139,6 +139,23 @@ describe("isAwaitingPayment", () => {
     expect(isAwaitingPayment({ status: "confirmed", payment_status: "unpaid" })).toBe(true);
     expect(isAwaitingPayment({ status: "paid", payment_status: "paid" })).toBe(false);
     expect(isAwaitingPayment({ status: "cancelled", payment_status: "unpaid" })).toBe(false);
+    // A pre-order request waiting for our reply has nothing to pay yet; once accepted it does.
+    expect(
+      isAwaitingPayment({
+        status: "draft",
+        payment_status: "pending",
+        is_preorder_request: true,
+        preorder_request_status: "requested",
+      }),
+    ).toBe(false);
+    expect(
+      isAwaitingPayment({
+        status: "confirmed",
+        payment_status: "pending",
+        is_preorder_request: true,
+        preorder_request_status: "accepted",
+      }),
+    ).toBe(true);
   });
 });
 

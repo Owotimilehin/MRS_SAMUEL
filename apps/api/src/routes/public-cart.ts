@@ -12,6 +12,7 @@ import {
   type DbClient,
 } from "@ms/db";
 import { BusinessError } from "../lib/errors.js";
+import { NO_DISCOUNT, orderDiscount } from "../lib/discounts.js";
 
 const COOKIE_NAME = "ms_cart";
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days, mirrors expires_at
@@ -85,6 +86,9 @@ async function readCart(db: DbClient, cartId: string): Promise<{
   cart_id: string;
   lines: CartLineOut[];
   subtotal_ngn: number;
+  /** The online discount the order would get right now (track C); 0 when none. */
+  discount_ngn: number;
+  discount_label: string | null;
   total_items: number;
 }> {
   const rows = await db
@@ -126,7 +130,24 @@ async function readCart(db: DbClient, cartId: string): Promise<{
   }));
   const subtotal = lines.reduce((s, l) => s + l.line_total_ngn, 0);
   const totalItems = lines.reduce((s, l) => s + l.quantity, 0);
-  return { cart_id: cartId, lines, subtotal_ngn: subtotal, total_items: totalItems };
+  // Same rules and the same pricing placeOnlineOrder uses, so the cart shows
+  // what checkout will charge.
+  const discount =
+    lines.length > 0
+      ? await orderDiscount(
+          db,
+          lines.map((l) => ({ unitPriceNgn: l.unit_price_ngn, quantity: l.quantity })),
+          "online",
+        )
+      : NO_DISCOUNT;
+  return {
+    cart_id: cartId,
+    lines,
+    subtotal_ngn: subtotal,
+    discount_ngn: discount.discountNgn,
+    discount_label: discount.label,
+    total_items: totalItems,
+  };
 }
 
 export function publicCartRoutes(db: DbClient) {
@@ -194,7 +215,9 @@ export function publicCartRoutes(db: DbClient) {
   // DELETE / → empty the cart (keep the row so the cookie remains valid).
   r.delete("/", async (c) => {
     const existing = getCookie(c, COOKIE_NAME);
-    if (!existing) return c.json({ data: { cart_id: null, lines: [], subtotal_ngn: 0, total_items: 0 } });
+    if (!existing) {
+      return c.json({ data: { cart_id: null, lines: [], subtotal_ngn: 0, discount_ngn: 0, discount_label: null, total_items: 0 } });
+    }
     const { id } = await ensureCart(db, existing);
     if (existing !== id) setCartCookie(c, id);
     await db.delete(cartLine).where(eq(cartLine.cartId, id));

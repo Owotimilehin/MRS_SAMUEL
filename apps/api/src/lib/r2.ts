@@ -134,6 +134,24 @@ export async function presignInboxGet(
   return getSignedUrl(getClient(), cmd, { expiresIn: opts.expiresIn ?? 600 });
 }
 
+/**
+ * Signed PUT (default 15 minutes) the voice bridge uses to upload a call
+ * recording straight into private storage (suite spec 16, 5.2). Only keys under
+ * inbox/recordings/ are signed. The uploader must send the same content type.
+ * (Named apart from presignInboxPut, which is the staff attachment upload.)
+ */
+export async function presignInboxRecordingPut(
+  objectKey: string,
+  contentType: string,
+  opts: { expiresIn?: number } = {},
+): Promise<string> {
+  if (!objectKey.startsWith("inbox/recordings/")) {
+    throw new BusinessError("validation_failed", "not a recording key", 400);
+  }
+  const cmd = new PutObjectCommand({ Bucket: env.R2_BUCKET!, Key: objectKey, ContentType: contentType });
+  return getSignedUrl(getClient(), cmd, { expiresIn: opts.expiresIn ?? 900 });
+}
+
 /** Permanently delete private inbox files. No-op when storage isn't configured. */
 export async function deleteInboxObjects(keys: readonly (string | null | undefined)[]): Promise<number> {
   const real = [...new Set(keys.filter((k): k is string => !!k && k.startsWith("inbox/")))];

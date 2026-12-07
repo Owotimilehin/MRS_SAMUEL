@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { sql, eq, and, asc, isNull } from "drizzle-orm";
 import { branch, bundle, type DbClient } from "@ms/db";
-import { availableAtBranch, availableVariantAtBranch } from "@ms/domain";
+import { onlineAvailableVariant } from "@ms/domain";
 import { BusinessError } from "../lib/errors.js";
 
 type CatalogVariantRow = {
@@ -34,6 +34,8 @@ type ProductContentRow = {
   bottle_url: string | null;
   cluster_url: string | null;
   fruit_url: string | null;
+  is_seasonal: boolean;
+  in_season: boolean;
 };
 
 interface CatalogProductOut {
@@ -54,9 +56,12 @@ interface CatalogProductOut {
   bottle_url: string | null;
   cluster_url: string | null;
   fruit_url: string | null;
+  /** Seasonal Blends section. Out of season = is_seasonal && !in_season:
+   *  every variant then has available 0 and the juice cannot be ordered. */
+  is_seasonal: boolean;
+  in_season: boolean;
   price_ngn: number;
-  /** Per-flavour available pool at the online-default branch. 0 when no
-   *  online-default branch exists or when there is no stock. */
+  /** Sum of the variants' `available`. 0 when nothing can be ordered online. */
   available: number;
   variants: Array<{ id: string; size_ml: number; sku: string; price_ngn: number; available: number }>;
 }
@@ -68,6 +73,7 @@ const PRODUCT_COLUMNS = sql`
   p.id, p.name, p.slug, p.category, p.ingredients, p.image_url,
   p.tagline, p.story, p.pairing, p.note,
   p.benefits, p.best_for, p.ingredient_details, p.palette,
+  p.is_seasonal, p.in_season,
   bot.url AS bottle_url,
   clu.url AS cluster_url,
   fru.url AS fruit_url
@@ -90,9 +96,10 @@ export function publicCatalogRoutes(db: DbClient) {
 
   // Pull every active variant + its current price for the given product ids,
   // grouped by product. Unpriced variants are dropped (not sellable).
-  // When branchId is provided, each variant also carries its per-variant
-  // available count (stock balance minus active reservations). When branchId
-  // is null, available defaults to 0.
+  // Each variant carries what the website may sell of that size right now:
+  // online shop + factories - quantities already promised to open
+  // factory-backed orders (onlineAvailableVariant). 0 when out of season or
+  // when no online-default branch is set.
   async function variantsByProduct(productIds: string[], branchId: string | null) {
     const byProduct = new Map<string, Array<CatalogProductOut["variants"][number]>>();
     if (productIds.length === 0) return byProduct;
@@ -117,9 +124,7 @@ export function publicCatalogRoutes(db: DbClient) {
           size_ml: v.size_ml,
           sku: v.sku,
           price_ngn: v.price_ngn as number,
-          available: branchId
-            ? await availableVariantAtBranch(db, { branchId, variantId: v.variant_id })
-            : 0,
+          available: (await onlineAvailableVariant(db, { branchId, variantId: v.variant_id })).available,
           product_id: v.product_id,
         }))
     );
@@ -131,7 +136,7 @@ export function publicCatalogRoutes(db: DbClient) {
     return byProduct;
   }
 
-  function toOut(p: ProductContentRow, variants: CatalogProductOut["variants"], available = 0): CatalogProductOut {
+  function toOut(p: ProductContentRow, variants: CatalogProductOut["variants"]): CatalogProductOut {
     return {
       id: p.id,
       name: p.name,
@@ -150,8 +155,10 @@ export function publicCatalogRoutes(db: DbClient) {
       bottle_url: p.bottle_url,
       cluster_url: p.cluster_url,
       fruit_url: p.fruit_url,
+      is_seasonal: p.is_seasonal,
+      in_season: p.in_season,
       price_ngn: variants[0]!.price_ngn, // smallest size (ORDER BY size_ml ASC)
-      available,
+      available: variants.reduce((n, v) => n + v.available, 0),
       variants,
     };
   }
@@ -183,10 +190,7 @@ export function publicCatalogRoutes(db: DbClient) {
     for (const p of productRows) {
       const variants = byProduct.get(p.id) ?? [];
       if (variants.length === 0) continue; // a product with no priced variants is not sellable
-      const available = branchId
-        ? await availableAtBranch(db, { branchId, productId: p.id })
-        : 0;
-      out.push(toOut(p, variants, available));
+      out.push(toOut(p, variants));
     }
     return c.json({ data: out });
   });
@@ -207,10 +211,7 @@ export function publicCatalogRoutes(db: DbClient) {
     if (variants.length === 0) {
       throw new BusinessError("not_found", "product not available", 404);
     }
-    const available = branchId
-      ? await availableAtBranch(db, { branchId, productId: p.id })
-      : 0;
-    return c.json({ data: toOut(p, variants, available) });
+    return c.json({ data: toOut(p, variants) });
   });
 
   r.get("/branches", async (c) => {

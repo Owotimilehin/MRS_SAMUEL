@@ -5,6 +5,7 @@ import { AnimatedBackground } from "@/components/AnimatedBackground";
 import { Nav } from "@/components/Nav";
 import { CartDrawer } from "@/components/CartDrawer";
 import { FloatingCart } from "@/components/FloatingCart";
+import { UpsellPopup } from "@/components/UpsellPopup";
 import logoWhite from "@/assets/logo-white.webp";
 import { STOCKISTS } from "@/lib/stockists";
 import { IMG_SIZE } from "@/lib/media";
@@ -25,6 +26,7 @@ export function SiteShell({ children, topBar }: { children: ReactNode; topBar?: 
       <Footer />
       <CartDrawer />
       <FloatingCart />
+      <UpsellPopup />
     </>
   );
 }
@@ -38,11 +40,11 @@ function Newsletter() {
             Join Our Community
           </div>
           <h3 className="mt-3 font-display text-3xl sm:text-4xl font-semibold">
-            Get 10% Off Your First Order
+            Fresh From Our Kitchen To Your Inbox
           </h3>
           <p className="mt-2 text-sm text-white/85 max-w-md">
             Quiet little health notes, new flavours, and the occasional Mrs.
-            Samuel recipe — straight from our kitchen to your inbox.
+            Samuel recipe. Be the first to hear when a seasonal juice is back.
           </p>
         </div>
         <form
@@ -97,6 +99,7 @@ function Footer() {
               <li><Link to="/stockists" className="hover:text-white">Stockists</Link></li>
             )}
             <li><Link to="/blog" className="hover:text-white">Blog</Link></li>
+            <li><Link to="/pre-order" className="hover:text-white">Request a Pre-order</Link></li>
             <li><Link to="/track" className="hover:text-white">Track Order</Link></li>
           </ul>
         </div>

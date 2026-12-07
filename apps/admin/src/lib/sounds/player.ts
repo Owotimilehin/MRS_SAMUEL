@@ -12,13 +12,15 @@
 import { loadCustomSound } from "./custom.js";
 import { CUSTOM_TONE, currentPrefs, STANDARD_RING, type SoundChoice, type SoundKind } from "./prefs.js";
 import { DEFAULT_TONE_ID, findTone, scheduleTone, toneOrDefault, type Tone } from "./tones.js";
+// Bundled with the app (works the same in the admin and the suite, which reuses
+// this file): a plain two-tone phone ring, 400 Hz + 450 Hz, 0.4 s on, 0.2 s off,
+// 0.4 s on, 2 s off, one 3-second loop, 16 kHz mono WAV, generated for us.
+import STANDARD_RING_URL from "./ring.wav?url";
 
 /** The tone used when a call ring cannot use the chosen sound. */
 const FALLBACK_RING_ID = "classic-ring";
 /** Stop ringing on our own after this long, in case the call's end is never heard. */
 const RING_SAFETY_MS = 90_000;
-/** The phone system's standard ring (as loaded by the Twilio Voice SDK 2.x). */
-const STANDARD_RING_URL = "https://sdk.twilio.com/js/client/sounds/releases/1.0.0/incoming.mp3";
 
 let audio: AudioContext | null = null;
 
@@ -210,13 +212,24 @@ export function previewSound(kind: SoundKind, choice: SoundChoice): void {
 
 // ── Ringing for an incoming call ─────────────────────────────────────────────
 
-/** Should the phone system play its own standard ring (i.e. we play nothing)? */
-export function usesStandardRing(): boolean {
-  return currentPrefs().call.tone === STANDARD_RING;
-}
-
 let ringToken = 0;
 let ringStop: (() => void) | null = null;
+let standardRing: Promise<AudioBuffer | null> | null = null;
+
+/** The standard ring, fetched and decoded once per tab. Null if it can't be loaded. */
+function standardRingBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+  if (!standardRing) {
+    standardRing = fetch(STANDARD_RING_URL)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => decodeAudio(ctx, data))
+      .catch(() => null);
+    // A failure is not remembered: the next call tries again.
+    void standardRing.then((b) => {
+      if (!b) standardRing = null;
+    });
+  }
+  return standardRing;
+}
 
 /** Render a built-in tone, with its pause, into a buffer that can loop seamlessly. */
 async function renderRing(ctx: AudioContext, tone: Tone, volume: number): Promise<AudioBuffer | null> {
@@ -238,13 +251,11 @@ async function renderRing(ctx: AudioContext, tone: Tone, volume: number): Promis
 
 /**
  * Start ringing with the chosen call sound, looping until stopRinging().
- * Does nothing when the person kept the standard ring (the phone system
- * plays that itself). Safe to call twice.
+ * Safe to call twice.
  */
 export function startRinging(): void {
   stopRinging();
   const choice = currentPrefs().call;
-  if (choice.tone === STANDARD_RING) return;
   const ctx = audioContext();
   if (!ctx) return;
   wake(ctx);
@@ -265,8 +276,8 @@ export function startRinging(): void {
 
   void (async () => {
     let tone = findTone(choice.tone) ?? toneOrDefault(FALLBACK_RING_ID);
-    if (choice.tone === CUSTOM_TONE) {
-      const own = await customBuffer(ctx, "call");
+    if (choice.tone === CUSTOM_TONE || choice.tone === STANDARD_RING) {
+      const own = choice.tone === CUSTOM_TONE ? await customBuffer(ctx, "call") : await standardRingBuffer(ctx);
       if (token !== ringToken) return; // stopped while we were getting ready
       if (own) {
         try {

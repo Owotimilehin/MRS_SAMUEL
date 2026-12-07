@@ -5,9 +5,9 @@
  *
  * This is the transaction body that used to sit inline in POST
  * /v1/public/orders, moved here unchanged: it resolves the customer, prices
- * every line from product_price, checks stock per size with
- * availableVariantAtBranch, works out the delivery schedule, inserts the
- * order, its lines and stock reservations, and queues the owner's
+ * every line from product_price, checks stock per size by the website's stock
+ * rule (shop + factory, see below), works out the delivery schedule, inserts
+ * the order, its lines and stock reservations, and queues the owner's
  * "sale.online_placed" alert. Everything before the transaction (idempotent
  * replay, bot check, date checks, delivery-quote verification, reading the
  * cart) and after it (emptying the cart, OPay) stays with the caller.
@@ -16,7 +16,7 @@
  * "card", payment status "pending": the unpaid-order expiry, the payment sweep,
  * the reminder and the online-orders queue all key on channel = 'online'.
  */
-import { eq, and, desc, asc, isNull } from "drizzle-orm";
+import { eq, and, desc, asc, isNull, sql } from "drizzle-orm";
 import {
   saleOrder,
   saleOrderItem,
@@ -27,10 +27,11 @@ import {
   stockReservation,
   type DbClient,
 } from "@ms/db";
-import { availableVariantAtBranch, nextOrderNumber } from "@ms/domain";
+import { isOutOfSeason, nextOrderNumber, onlineAvailableVariant } from "@ms/domain";
 import { normalizeNigerianPhone, orderSchedule, scheduledIso, type DeliveryWindow } from "@ms/shared";
 import { BusinessError } from "./errors.js";
 import { resolveCustomer } from "./customers.js";
+import { orderDiscount } from "./discounts.js";
 import type { PaymentProvider } from "../payments/provider.js";
 
 export const LAGOS_OFFSET_MS = 3_600_000; // UTC+1, no DST
@@ -46,6 +47,24 @@ export function lagosDateStr(ms: number): string {
 }
 
 type Tx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
+
+/**
+ * pg_advisory_xact_lock key for the online stock check. Every online order
+ * takes it while it checks stock, so two orders can never both claim the same
+ * factory bottles (or the same shop bottles a factory-backed order counted
+ * on). Held to the end of the order's transaction. Fixed, arbitrary number;
+ * nothing else in the app uses it.
+ */
+export const ONLINE_STOCK_LOCK_KEY = 7_202_612_001;
+
+/** One line the shop and factories cannot cover (409 out_of_stock details). */
+export interface OutOfStockLine {
+  variant_id: string;
+  name: string;
+  size_ml: number;
+  wanted: number;
+  available: number;
+}
 
 export interface PlaceOnlineOrderInput {
   branchId: string;
@@ -66,58 +85,72 @@ export interface PlaceOnlineOrderInput {
   deliveryWindow: DeliveryWindow | null;
   notes: string | null;
   paymentProvider: PaymentProvider;
+  /**
+   * Which discount rules may apply (track C): "online" for the storefront,
+   * "chat" for an order a staff member places from a WhatsApp cart.
+   */
+  discountChannel: "online" | "chat";
 }
 
-export async function placeOnlineOrder(
+/** A priced order line: the shop's own price for the size, never the caller's. */
+export interface PricedOrderLine {
+  productId: string;
+  variantId: string;
+  priceId: string;
+  quantity: number;
+  unit: number;
+  sizeMl: number;
+  name: string;
+  outOfSeason: boolean;
+  /** The juice and the size are both switched on and not deleted (only pre-order requests check this). */
+  active: boolean;
+}
+
+/**
+ * Who the order is for. A caller that already knows the customer (a WhatsApp
+ * chat order) gives customerId and a usable phone; otherwise the phone is
+ * normalized and the customer resolved by it, so a returning customer (matched
+ * on the normalized phone) reuses their row and online + counter orders roll
+ * up together. Shared by placeOnlineOrder and pre-order requests.
+ */
+export async function resolveOrderCustomer(
   tx: Tx,
-  input: PlaceOnlineOrderInput,
-): Promise<{ order: typeof saleOrder.$inferSelect; customerEmail: string | null }> {
-  let normalizedPhone: string | null;
-  let customerId: string | null;
+  input: { customerId?: string; customer: { name: string; phone: string; email: string | null; address: string | null } },
+): Promise<{ customerId: string; normalizedPhone: string }> {
   if (input.customerId !== undefined) {
-    // An order placed for a customer we already know (a WhatsApp chat order):
-    // the caller has resolved who it is and gives a usable phone number.
-    normalizedPhone = input.customer.phone;
-    customerId = input.customerId;
-  } else {
-    normalizedPhone = normalizeNigerianPhone(input.customer.phone);
-    if (!normalizedPhone) {
-      throw new BusinessError(
-        "validation_failed",
-        "phone must be a valid Nigerian number",
-        422,
-      );
-    }
-    // Same identity rule as the POS: a returning customer (matched on the
-    // normalized phone) reuses their existing row so online + counter orders
-    // roll up together.
-    customerId = await resolveCustomer(tx, {
-      name: input.customer.name,
-      phone: normalizedPhone,
-      email: input.customer.email,
-      defaultAddress: input.customer.address,
-      source: "online",
-    });
-    if (!customerId) throw new BusinessError("internal_error", "customer resolve failed", 500);
+    return { customerId: input.customerId, normalizedPhone: input.customer.phone };
   }
+  const normalizedPhone = normalizeNigerianPhone(input.customer.phone);
+  if (!normalizedPhone) {
+    throw new BusinessError(
+      "validation_failed",
+      "phone must be a valid Nigerian number",
+      422,
+    );
+  }
+  const customerId = await resolveCustomer(tx, {
+    name: input.customer.name,
+    phone: normalizedPhone,
+    email: input.customer.email,
+    defaultAddress: input.customer.address,
+    source: "online",
+  });
+  if (!customerId) throw new BusinessError("internal_error", "customer resolve failed", 500);
+  return { customerId, normalizedPhone };
+}
 
+/**
+ * Resolve each requested line to a concrete size and price it from
+ * product_price. Checks nothing about stock or season: the caller decides.
+ */
+export async function priceOrderLines(
+  tx: Tx,
+  items: PlaceOnlineOrderInput["items"],
+): Promise<{ lines: PricedOrderLine[]; subtotal: number }> {
   let subtotal = 0;
-  // A line is a preorder line when the branch is currently out of stock for
-  // that specific variant (per-size). Any preorder line makes the whole order
-  // a preorder: it skips reservations now and defers the stock deduction to
-  // fulfilment (see preorders.ts), but still requires payment.
-  let orderIsPreorder = false;
-  const lines: {
-    productId: string;
-    variantId: string;
-    priceId: string;
-    quantity: number;
-    unit: number;
-    sizeMl: number;
-    inStock: boolean;
-  }[] = [];
+  const lines: PricedOrderLine[] = [];
 
-  for (const it of input.items) {
+  for (const it of items) {
     // Resolve to a concrete variant: prefer the explicit variant_id, else
     // the smallest can for the given product_id (legacy callers).
     // The cart-derived path always carries variant_id, so product_id may
@@ -126,6 +159,7 @@ export async function placeOnlineOrder(
     let variantId: string | undefined = itAny.variant_id;
     let productId: string;
     let sizeMl: number;
+    let variantActive: boolean;
     if (variantId) {
       const [v] = await tx
         .select()
@@ -136,6 +170,7 @@ export async function placeOnlineOrder(
       }
       productId = v.productId;
       sizeMl = v.sizeMl;
+      variantActive = v.isActive;
       // If a caller sends both, the supplied product_id must match the variant's parent.
       if (itAny.product_id && itAny.product_id !== v.productId) {
         throw new BusinessError(
@@ -159,6 +194,7 @@ export async function placeOnlineOrder(
       }
       variantId = v.id;
       sizeMl = v.sizeMl;
+      variantActive = v.isActive;
     }
 
     const [p] = await tx
@@ -170,16 +206,16 @@ export async function placeOnlineOrder(
     if (!p) {
       throw new BusinessError("not_found", `no price for variant ${variantId}`, 404);
     }
-    // Per-variant (per-size) stock check: a line is a preorder when its
-    // specific size is out of stock at the branch.
-    const available = await availableVariantAtBranch(tx, {
-      branchId: input.branchId,
-      variantId,
-    });
-    const inStock = it.quantity <= available;
-    if (!inStock) {
-      orderIsPreorder = true;
-    }
+    const [prod] = await tx
+      .select({
+        name: product.name,
+        isSeasonal: product.isSeasonal,
+        inSeason: product.inSeason,
+        isActive: product.isActive,
+        deletedAt: product.deletedAt,
+      })
+      .from(product)
+      .where(eq(product.id, productId));
     lines.push({
       productId,
       variantId,
@@ -187,15 +223,78 @@ export async function placeOnlineOrder(
       quantity: it.quantity,
       unit: p.priceNgn,
       sizeMl,
-      inStock,
+      name: prod?.name ?? "Juice",
+      outOfSeason: prod ? isOutOfSeason(prod) : false,
+      active: !!prod && prod.isActive && prod.deletedAt == null && variantActive,
     });
     subtotal += p.priceNgn * it.quantity;
   }
 
-  // Compute server-authoritative delivery schedule from line kinds.
-  // `schedResult.date` is the earliest FEASIBLE (floor) date — a preorder
-  // cannot be delivered sooner than this.
-  const lineKinds = lines.map((l) => ({ sizeMl: l.sizeMl, inStock: l.inStock }));
+  return { lines, subtotal };
+}
+
+export async function placeOnlineOrder(
+  tx: Tx,
+  input: PlaceOnlineOrderInput,
+): Promise<{ order: typeof saleOrder.$inferSelect; customerEmail: string | null }> {
+  const { customerId, normalizedPhone } = await resolveOrderCustomer(tx, input);
+  const { lines, subtotal } = await priceOrderLines(tx, input.items);
+
+  // Seasonal Blends: an out-of-season juice cannot be ordered at all.
+  const outOfSeason = lines.filter((l) => l.outOfSeason);
+  if (outOfSeason.length > 0) {
+    throw new BusinessError(
+      "out_of_season",
+      `Out of season: ${[...new Set(outOfSeason.map((l) => l.name))].join(", ")}. Back when the fruit is.`,
+      409,
+      { lines: outOfSeason.map((l) => ({ variant_id: l.variantId, name: l.name, size_ml: l.sizeMl })) },
+    );
+  }
+
+  // The website's stock rule (December 2026 spec, track B). Per size, summed
+  // over the order's lines:
+  //   - every size fits in the online shop's own stock -> reserve it there as
+  //     always (is_preorder = false);
+  //   - otherwise every size must fit in shop + factory - committed. The order
+  //     is saved with is_preorder = true and no reservation: staff bring
+  //     bottles from the factory and the stock is deducted at fulfilment;
+  //   - a size that fits in neither refuses the whole order (409 out_of_stock).
+  // Nothing becomes an automatic paid pre-order any more. In both accepted
+  // paths a size must also fit in shop + factory - committed, so shop bottles
+  // that a factory-backed order is counting on are never sold twice.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${ONLINE_STOCK_LOCK_KEY})`);
+  const wantByVariant = new Map<string, { wanted: number; name: string; sizeMl: number }>();
+  for (const l of lines) {
+    const w = wantByVariant.get(l.variantId);
+    if (w) w.wanted += l.quantity;
+    else wantByVariant.set(l.variantId, { wanted: l.quantity, name: l.name, sizeMl: l.sizeMl });
+  }
+  let shopCoversAll = true;
+  const short: OutOfStockLine[] = [];
+  for (const [variantId, w] of wantByVariant) {
+    const a = await onlineAvailableVariant(tx, { branchId: input.branchId, variantId });
+    if (w.wanted > a.shop) shopCoversAll = false;
+    if (w.wanted > a.available) {
+      short.push({ variant_id: variantId, name: w.name, size_ml: w.sizeMl, wanted: w.wanted, available: a.available });
+    }
+  }
+  if (short.length > 0) {
+    throw new BusinessError(
+      "out_of_stock",
+      // Plain words: the storefront and the chat-order screen show this as is.
+      `Not enough left: ${short
+        .map((l) => `${l.name} ${l.size_ml}ml (${l.available === 0 ? "sold out" : `only ${l.available} left`})`)
+        .join(", ")}.`,
+      409,
+      { lines: short },
+    );
+  }
+  const orderIsPreorder = !shopCoversAll;
+
+  // Compute server-authoritative delivery schedule from line kinds. Every
+  // accepted line is sold as normal ("in stock"), including factory-backed
+  // ones: the bottles exist, staff bring them over.
+  const lineKinds = lines.map((l) => ({ sizeMl: l.sizeMl, inStock: true }));
   const scheduleNow = new Date();
   const schedResult = orderSchedule(scheduleNow, lineKinds);
 
@@ -234,7 +333,14 @@ export async function placeOnlineOrder(
   }
   const scheduledDeliveryAt = new Date(scheduledIso(effectiveDate, chosenWindow));
 
-  const total = subtotal + input.deliveryFeeNgn;
+  // The one discount rule that applies (track C), decided here from the lines
+  // just priced; nothing from the caller is trusted for money.
+  const discount = await orderDiscount(
+    tx,
+    lines.map((l) => ({ unitPriceNgn: l.unit, quantity: l.quantity })),
+    input.discountChannel,
+  );
+  const total = subtotal - discount.discountNgn + input.deliveryFeeNgn;
   const orderNumber = await nextOrderNumber(tx);
   const [o] = await tx
     .insert(saleOrder)
@@ -246,6 +352,9 @@ export async function placeOnlineOrder(
       status: "confirmed",
       isPreorder: orderIsPreorder,
       subtotalNgn: subtotal,
+      discountNgn: discount.discountNgn,
+      discountRuleId: discount.ruleId,
+      discountLabel: discount.label,
       deliveryFeeNgn: input.deliveryFeeNgn,
       totalNgn: total,
       paymentMethod: "card",
@@ -275,7 +384,7 @@ export async function placeOnlineOrder(
       unitPriceNgn: l.unit,
       lineTotalNgn: l.unit * l.quantity,
     });
-    // Preorders deduct stock at fulfilment, not now — so nothing to reserve.
+    // Factory-backed orders deduct stock at fulfilment, not now: nothing to reserve.
     if (!orderIsPreorder) {
       await tx.insert(stockReservation).values({
         saleOrderId: o.id,
@@ -313,6 +422,8 @@ export async function placeOnlineOrder(
       sale_order_id: o.id,
       order_number: o.orderNumber,
       total_ngn: total,
+      discount_ngn: discount.discountNgn,
+      discount_label: discount.label,
       customer_name: input.customer.name,
       customer_phone: normalizedPhone,
       scheduled_delivery_at: o.scheduledDeliveryAt

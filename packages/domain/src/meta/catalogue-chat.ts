@@ -47,7 +47,7 @@ import {
   type ChatOrderFulfilment,
   type OrderTemplateName,
 } from "@ms/shared";
-import { availableVariantAtBranch } from "../availability.js";
+import { onlineAvailableVariant } from "../availability.js";
 import type { MetaConfig, OutboundContent } from "../inbox/meta.js";
 import { InboxSendError, sendFromConversation, type SentMessage } from "../inbox/send.js";
 import type { WaInboundMessage } from "../inbox/whatsapp-ingest.js";
@@ -370,7 +370,7 @@ export async function priceChatCart(db: DbExecutor, lines: ChatCartLine[], branc
     }
     const shopPriceNgn = v.sellable ? v.priceNgn : null;
     const inStock =
-      v.sellable && branchId !== null && quantity <= (await availableVariantAtBranch(db, { branchId, variantId }));
+      v.sellable && branchId !== null && quantity <= (await onlineAvailableVariant(db, { branchId, variantId })).available;
     out.push({
       retailerId: line.product_retailer_id,
       variantId,

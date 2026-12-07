@@ -6,7 +6,7 @@
  * price list and checks stock at that moment; nothing here is trusted for money.
  */
 import { useMemo, useState } from "react";
-import { cartSubtotalNgn, formatNaira, PAY_BUTTON_TEXT, paymentMessageBody, type CartTextLine } from "@ms/shared";
+import { bestDiscount, cartSubtotalNgn, formatNaira, PAY_BUTTON_TEXT, paymentMessageBody, type CartTextLine, type DiscountRule } from "@ms/shared";
 import { Modal } from "../Modal.js";
 import { ApiError, humanizeError } from "../../lib/api.js";
 import { inboxApi } from "../../lib/inbox-api.js";
@@ -20,6 +20,7 @@ export function PlaceOrderDialog({
   order,
   branchName,
   defaultAddress,
+  discountRules = [],
   onClose,
   onPlaced,
 }: {
@@ -27,6 +28,8 @@ export function PlaceOrderDialog({
   /** The branch that takes online orders; null when the owner has not chosen one. */
   branchName: string | null;
   defaultAddress: string | null;
+  /** Live chat discount rules. Preview only: the server decides the discount when the order is placed. */
+  discountRules?: DiscountRule[];
   onClose: () => void;
   onPlaced: () => void;
 }): JSX.Element {
@@ -55,8 +58,20 @@ export function PlaceOrderDialog({
     [lines],
   );
   const subtotal = cartSubtotalNgn(textLines);
-  const total = subtotal + (fee ?? 0);
-  const preorder = lines.some((l) => l.sellable && !l.in_stock);
+  const applied = useMemo(
+    () =>
+      bestDiscount(
+        discountRules,
+        lines.filter((l) => l.sellable && l.shop_price_ngn != null).map((l) => ({ unitPriceNgn: l.shop_price_ngn!, quantity: l.quantity })),
+        "chat",
+        new Date(),
+      ),
+    [discountRules, lines],
+  );
+  const discountNgn = applied?.discountNgn ?? 0;
+  const discountLabel = applied?.rule.name ?? null;
+  const total = subtotal - discountNgn + (fee ?? 0);
+  const soldOut = lines.some((l) => l.sellable && !l.in_stock);
   const problem = !branchName
     ? NO_BRANCH
     : lines.length === 0
@@ -91,7 +106,11 @@ export function PlaceOrderDialog({
           ? "This customer has no usable phone number."
           : reason === "item_not_sellable"
             ? "One of these juices can no longer be ordered. Remove it and try again."
-            : humanizeError(err),
+            : err instanceof ApiError && err.code === "out_of_stock"
+              ? "Not enough stock in the shop and the factory for this order. Lower the quantity or remove the sold-out juice."
+              : err instanceof ApiError && err.code === "out_of_season"
+                ? "One of these juices is out of season and cannot be ordered. Remove it and try again."
+                : humanizeError(err),
       );
     } finally {
       setBusy(false);
@@ -177,14 +196,20 @@ export function PlaceOrderDialog({
         <dl className="ibx-cart__sum">
           <dt>Subtotal</dt>
           <dd>{formatNaira(subtotal)}</dd>
+          {discountNgn > 0 && (
+            <>
+              <dt>{discountLabel ?? "Discount"}</dt>
+              <dd>−{formatNaira(discountNgn)}</dd>
+            </>
+          )}
           <dt>{fulfilment === "delivery" ? "Delivery" : "Pickup"}</dt>
           <dd>{fulfilment === "delivery" ? formatNaira(fee ?? 0) : "No charge"}</dd>
           <dt style={{ fontWeight: 800 }}>Total</dt>
           <dd style={{ fontWeight: 800 }}>{formatNaira(total)}</dd>
         </dl>
-        {preorder && (
+        {soldOut && (
           <div className="ibx-cart__note">
-            Some of this is out of stock, so it will be a made-to-order (preorder) order. The customer still pays now.
+            Some of this is sold out in the shop and the factory. The order will be refused until you lower the quantity or remove it.
           </div>
         )}
 
@@ -196,6 +221,7 @@ export function PlaceOrderDialog({
               lines: textLines.filter((l) => l.sellable),
               fulfilment,
               deliveryFeeNgn: fee ?? 0,
+              ...(discountNgn > 0 ? { discountNgn, discountLabel } : {}),
               branchName,
               totalNgn: total,
             })}
