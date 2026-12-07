@@ -5,8 +5,9 @@
    index.css. The business suite imports index.css too, so nothing in here
    may live in index.css: the suite must not change.
 
-   Light and dark. Dark follows the device unless the user picks one with the
-   header switch, which sets <html data-theme="light|dark"> (lib/theme.ts).
+   Light and dark. Dark is the default. The header switch changes it and sets
+   <html data-theme="light|dark">, or removes the attribute for "same as this
+   device", which then follows the device setting (lib/theme.ts).
    ═══════════════════════════════════════════════════════════════════════ */
 
 /* ── Light palette (the mockup's paper/card/leaf) ── */

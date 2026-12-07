@@ -8,7 +8,7 @@ const LABEL: Record<ThemeChoice, string> = {
   dark: "Theme: dark",
 };
 
-/** Header button: cycles device → light → dark. */
+/** Header button: cycles dark → light → same as this device. Dark is the default. */
 export function ThemeToggle(): JSX.Element {
   const [choice, setChoice] = useState<ThemeChoice>(() => readTheme());
   const Icon = choice === "light" ? Sun : choice === "dark" ? Moon : Monitor;
