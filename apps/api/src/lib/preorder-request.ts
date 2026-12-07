@@ -2,8 +2,9 @@
  * Pre-order requests (website updates, December 2026, track D).
  *
  * A pre-order is a request: the customer asks for juice we may not have (sold
- * out, out of season), staff accept or decline, and the customer pays only
- * after an accept. The request is a sale_order row from the first moment, so
+ * out), staff accept or decline, and the customer pays only after an accept.
+ * An out-of-season juice cannot be requested or accepted (owner rule, 7 Dec
+ * 2026): it is not for sale in any form until it is switched back in season. The request is a sale_order row from the first moment, so
  * its order number never changes when it becomes an order.
  *
  *   requested  status 'draft', payment pending, no reservation, no payment
@@ -15,7 +16,7 @@
  *   declined   status 'cancelled', cancel_reason 'preorder_declined'. Never paid.
  *
  * Unlike placeOnlineOrder there is no stock check and no reservation: any
- * active juice may be requested, sold out and out of season included. Customer
+ * active, in-season juice may be requested, sold out included. Customer
  * and pricing come from the same helpers placeOnlineOrder uses.
  */
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -33,6 +34,7 @@ import {
 } from "@ms/db";
 import {
   InboxSendError,
+  isOutOfSeason,
   metaConfigFromEnv,
   nextOrderNumber,
   orderTemplateApproved,
@@ -97,6 +99,18 @@ export async function placePreorderRequest(
       `We no longer make: ${[...new Set(inactive.map((l) => `${l.name} ${l.sizeMl}ml`))].join(", ")}. Remove it and try again.`,
       422,
       { lines: inactive.map((l) => ({ variant_id: l.variantId, name: l.name, size_ml: l.sizeMl })) },
+    );
+  }
+
+  // Seasonal Blends: an out-of-season juice cannot be pre-ordered either
+  // (same code and wording as placeOnlineOrder).
+  const outOfSeason = lines.filter((l) => l.outOfSeason);
+  if (outOfSeason.length > 0) {
+    throw new BusinessError(
+      "out_of_season",
+      `Out of season: ${[...new Set(outOfSeason.map((l) => l.name))].join(", ")}. Back when the fruit is.`,
+      409,
+      { lines: outOfSeason.map((l) => ({ variant_id: l.variantId, name: l.name, size_ml: l.sizeMl })) },
     );
   }
 
@@ -239,9 +253,26 @@ export async function acceptPreorderRequest(
   }
   const before = await lockRequested(tx, input.id, input.branchId);
   const items = await tx
-    .select({ unit: saleOrderItem.unitPriceNgn, qty: saleOrderItem.quantity })
+    .select({
+      unit: saleOrderItem.unitPriceNgn,
+      qty: saleOrderItem.quantity,
+      name: product.name,
+      isSeasonal: product.isSeasonal,
+      inSeason: product.inSeason,
+    })
     .from(saleOrderItem)
+    .innerJoin(product, eq(product.id, saleOrderItem.productId))
     .where(eq(saleOrderItem.saleOrderId, before.id));
+  // A juice that went out of season after the request was sent: it cannot
+  // become an order. Staff decline, or switch the juice back in season first.
+  const gone = [...new Set(items.filter((i) => isOutOfSeason(i)).map((i) => i.name))];
+  if (gone.length > 0) {
+    throw new BusinessError(
+      "out_of_season",
+      `${gone.join(", ")} is out of season, so this request cannot be accepted. Decline it, or switch the juice back to in season first.`,
+      409,
+    );
+  }
   const discount = await orderDiscount(
     tx,
     items.map((i) => ({ unitPriceNgn: i.unit, quantity: i.qty })),

@@ -19,22 +19,20 @@ export interface RequestOption {
   name: string;
   size: Size;
   priceNgn: number;
-  /** "Sold out" or "Out of season", so the customer knows why they are asking. */
+  /** "Sold out", so the customer knows why they are asking. */
   label: string | null;
 }
 
-/** Every juice size the website lists, sold-out and out-of-season ones included. */
+/** Every juice size that can be asked for: sold-out ones included, out-of-season
+ *  juices left out (they cannot be ordered or pre-ordered until back in season). */
 export function requestOptions(products: readonly Product[]): RequestOption[] {
   const out: RequestOption[] = [];
   for (const p of products) {
+    if (isOutOfSeason(p)) continue;
     for (const size of SIZES) {
       const variantId = p.variantIds[size];
       if (!variantId) continue;
-      const label = isOutOfSeason(p)
-        ? "Out of season"
-        : sizeAvailable(p, size) === 0
-          ? "Sold out"
-          : null;
+      const label = sizeAvailable(p, size) === 0 ? "Sold out" : null;
       out.push({ variantId, slug: p.id, name: p.name, size, priceNgn: p.prices[size], label });
     }
   }

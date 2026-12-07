@@ -24,7 +24,7 @@ export const Route = createFileRoute("/pre-order")({
     seo({
       title: "Request a Pre-order | Mrs. Samuel",
       description:
-        "Ask for any Mrs. Samuel juice, even one that is sold out or out of season. We reply to confirm the date. Nothing is charged until we accept.",
+        "Ask for a Mrs. Samuel juice, even one that is sold out. We reply to confirm the date. Nothing is charged until we accept.",
       path: "/pre-order",
       noIndex: true,
     }),
@@ -151,9 +151,9 @@ function Page() {
           Request a pre-order
         </h1>
         <p className="mt-3 text-[color:var(--brand)]/75">
-          Ask for any of our juices, even one that is sold out or out of season. We will reply to
-          say whether we can make it and confirm the delivery date. Nothing is charged until we
-          accept. We then tell you when to pay by: up to 48 hours, sooner if delivery is close.
+          Ask for one of our juices, even one that is sold out. We will reply to say whether we can
+          make it and confirm the delivery date. Nothing is charged until we accept. We then tell
+          you when to pay by: up to 48 hours, sooner if delivery is close.
         </p>
 
         {options.length === 0 ? (
