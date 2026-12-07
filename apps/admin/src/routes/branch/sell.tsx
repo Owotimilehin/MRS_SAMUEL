@@ -1367,8 +1367,10 @@ function FlavourTile({
               right: 8,
               fontSize: 10,
               fontWeight: 700,
-              background: "rgba(245,158,11,0.15)",
-              color: "var(--accent, #b45309)",
+              // Sits on the product photo, which stays pale in light and dark:
+              // fixed colours, so the label reads the same in both.
+              background: "#fdf0d3",
+              color: "#8a4b06",
             }}
           >
             Preorder

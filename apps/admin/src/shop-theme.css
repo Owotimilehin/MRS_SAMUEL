@@ -82,6 +82,13 @@
   --shadow-float: 0 24px 40px -18px rgba(0,0,0,.6);
 }
 
+/* Gradient text (the till's prices) is painted with the dark green button
+   gradient, which cannot be read on a dark card. Dark gets the light leaf pair. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .text-grad { background-image: linear-gradient(135deg, var(--leaf) 0%, var(--leaf-2) 100%); }
+}
+:root[data-theme="dark"] .text-grad { background-image: linear-gradient(135deg, var(--leaf) 0%, var(--leaf-2) 100%); }
+
 /* ── Page background: paper with a mango glow top-right, leaf glow bottom ── */
 body {
   background:
