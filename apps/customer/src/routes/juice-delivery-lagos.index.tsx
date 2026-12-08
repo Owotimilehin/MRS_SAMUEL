@@ -20,7 +20,7 @@ const FAQS: LocalFaq[] = [
   },
   {
     q: "How much is delivery?",
-    a: "The fee depends on your address and is shown at checkout before you pay. There are no surprise charges.",
+    a: "Your delivery fee depends on your address. We'll contact you with it after you order.",
   },
   {
     q: "Is the juice really fresh?",
@@ -67,7 +67,7 @@ function Page() {
         "Order online and we bring it from our kitchen in Ajao Estate, Ikeja, straight to your home or office. Choose a single bottle, a detox bundle, a gift box, or a few crates for a party.",
       ]}
       notes={[
-        "The delivery fee is calculated from your address and shown at checkout before you pay.",
+        "Your delivery fee depends on your address. After you order, we'll contact you with it.",
         "Not sure if we reach you? Send us a WhatsApp message with your area and we'll confirm before you order.",
         "Ordering for an office, wedding or event? Request a quote on our office orders page.",
       ]}

@@ -8,6 +8,7 @@ import {
 import { SiteShell } from "@/components/SiteShell";
 import { RedirectingOverlay } from "@/components/RedirectingOverlay";
 import { useCart, formatNaira } from "@/lib/cart";
+import { DELIVERY_FEE_PENDING, TOTAL_JUICE_ONLY } from "@/lib/delivery-copy";
 import { useRefreshCartStock } from "@/lib/cart-refresh";
 import { cartLineProblem, cartLineProblemText, sizeAvailable } from "@/lib/stock-rule";
 import { fetchBranches, fetchCheckoutCart, fetchDiscounts, fetchProducts, requestQuote, placeOrder as placeOrderFn, logCheckoutAttempt } from "@/lib/api/server-fns";
@@ -254,14 +255,14 @@ function Page() {
         .then((q) => {
           if (!alive) return;
           setOptions(q.options);
-          setQuoteNotice(q.options.length === 0 ? (q.notice ?? "We'll confirm your delivery cost and send it to you separately.") : null);
+          setQuoteNotice(q.options.length === 0 ? (q.notice ?? "We'll contact you with your delivery fee after you order.") : null);
           setSelectedId(q.options[0]?.id ?? null);
         })
         .catch((e: unknown) => {
           if (!alive) return;
           setOptions([]); setSelectedId(null);
           const qErr = asApiError(e);
-          setQuoteNotice(qErr ? qErr.message : "We'll confirm your delivery cost and send it to you separately.");
+          setQuoteNotice(qErr ? qErr.message : "We'll contact you with your delivery fee after you order.");
         })
         .finally(() => { if (alive) setQuoting(false); });
     }, 600);
@@ -701,9 +702,23 @@ function Page() {
                       )}
                     </div>
                   )}
-                  <p className="text-xs text-[color:var(--brand)]/60 pt-1 border-t border-black/5">
-                    Delivery cost will be confirmed and sent to you separately.
-                  </p>
+                  <div
+                    role="note"
+                    className="flex items-start gap-3 rounded-2xl bg-[color:var(--brand-orange)]/10 ring-2 ring-[color:var(--brand-orange)]/60 p-4"
+                  >
+                    <Truck
+                      className="h-5 w-5 shrink-0 text-[color:var(--brand-orange)]"
+                      aria-hidden
+                    />
+                    <div>
+                      <p className="text-sm font-bold text-[color:var(--brand)]">
+                        Delivery fee is not included in your total.
+                      </p>
+                      <p className="mt-0.5 text-sm font-semibold text-[color:var(--brand)]/80">
+                        We'll contact you with your delivery fee after you place your order.
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </section>
 
@@ -733,7 +748,7 @@ function Page() {
                     </div>
                   ) : (
                     <p className="mt-3 rounded-2xl bg-[color:var(--cream)]/60 p-4 text-sm text-[color:var(--brand)]/75">
-                      {form.address.trim().length >= 5 ? (quoteNotice ?? "Delivery cost will be confirmed and sent to you separately.") : "Enter your address to continue."}
+                      {form.address.trim().length >= 5 ? (quoteNotice ?? "We'll contact you with your delivery fee after you order.") : "Enter your address to continue."}
                     </p>
                   )}
                 </section>
@@ -766,9 +781,11 @@ function Page() {
                 {discountDisplay.applied && (
                   <Row label={discountDisplay.applied.rule.name} value={`−${formatNaira(discountDisplay.discountNgn)}`} />
                 )}
-                <Row label="Delivery" value={!LIVE_COURIER_QUOTES || outsideLagos ? "₦0" : selectedOption ? formatNaira(deliveryFee) : "—"} />
+                <Row label="Delivery" value={deliveryFee > 0 ? formatNaira(deliveryFee) : DELIVERY_FEE_PENDING} />
                 <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-[0.2em] text-white/60">Total</span>
+                  <span className="text-xs uppercase tracking-[0.2em] text-white/60">
+                    {deliveryFee > 0 ? "Total" : TOTAL_JUICE_ONLY}
+                  </span>
                   <span className="font-display text-2xl font-semibold">{formatNaira(totalDisplay)}</span>
                 </div>
               </div>
@@ -841,7 +858,7 @@ function CheckoutErrorModal({ message, onDismiss }: { message: string | null; on
 }
 
 function Row({ label, value }: { label: string; value: string }) {
-  return (<div className="flex items-center justify-between text-white/80"><span>{label}</span><span className="font-semibold text-white">{value}</span></div>);
+  return (<div className="flex items-start justify-between gap-4 text-white/80"><span>{label}</span><span className="font-semibold text-white text-right">{value}</span></div>);
 }
 
 function Field({ name, label, value, onChange, placeholder, className, invalid, hint, autoComplete, inputMode }: { name?: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string; className?: string; invalid?: boolean; hint?: string; autoComplete?: string; inputMode?: "text" | "tel" | "email" }) {

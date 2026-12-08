@@ -214,7 +214,7 @@ export function publicOrderRoutes(db: DbClient) {
       // address and uses an env-configured sender, so a branch with only an
       // address still gets live courier rates. (Older code required coords;
       // that gate wrongly suppressed all quotes for coord-less branches.)
-      return empty("Live delivery pricing is unavailable — no delivery charge applied.");
+      return empty("We'll contact you with your delivery fee after you order.");
     }
 
     const provider = getDeliveryProvider();
@@ -230,7 +230,7 @@ export function publicOrderRoutes(db: DbClient) {
       if (body.dropoff_lng !== undefined) input.dropoffLng = body.dropoff_lng;
       const q = await provider.quoteOptions(input);
       if (q.options.length === 0) {
-        return empty("No couriers cover this address right now — no delivery charge applied.", true);
+        return empty("We'll contact you with your delivery fee after you order.", true);
       }
       // Stash the option set + validated address so create-order can verify the
       // chosen option and persist the address_code for dispatch. Fails open if

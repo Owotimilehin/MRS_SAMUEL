@@ -8,7 +8,7 @@ export const Route = createFileRoute("/delivery")({
     seo({
       title: "Juice Delivery in Lagos — Areas, Timing & Fees | Mrs. Samuel",
       description:
-        "How Mrs. Samuel delivers cold-pressed juice across Lagos — delivery areas, timing, fees, and how we keep your juice cold on the way to you.",
+        "How Mrs. Samuel delivers cold-pressed juice across Lagos — delivery areas, timing, how your delivery fee works, and how we keep your juice cold on the way to you.",
       path: "/delivery",
       jsonLd: [breadcrumbLd([{ name: "Home", path: "/" }, { name: "Delivery Information", path: "/delivery" }])],
     }),
@@ -44,8 +44,8 @@ const sections: PolicySection[] = [
   {
     heading: "Delivery fees",
     body: [
-      "Where a delivery fee applies, it is calculated from your address and shown clearly at checkout before you pay — no surprise charges.",
-      "From time to time we run free-delivery offers or reduced fees for larger orders. Any such offer will be shown at checkout.",
+      "Your delivery fee depends on your address. It is not added at checkout: after you order, we'll contact you with your delivery fee.",
+      "If you'd like to know the fee before you order, send us your address on WhatsApp and we'll tell you.",
     ],
   },
   {

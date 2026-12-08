@@ -17,10 +17,12 @@
  *   - Only well-known, checkable places (roads, estates, landmarks). No named
  *     customers, offices that order, testimonials or reviews unless the owner
  *     supplies them.
- *   - Never state a delivery fee or a delivery time in minutes/hours: checkout
- *     prices delivery from a live courier quote for the exact address (admin
- *     zone fees are NOT what's charged). Owner-supplied facts go in
- *     `localNotes` once they arrive (see docs/seo/LAGOS-AREAS.md).
+ *   - Never state a delivery fee or a delivery time in minutes/hours, and
+ *     never say the fee is shown at checkout: the website charges no delivery
+ *     fee. After an order comes in, the team contacts the customer with their
+ *     delivery fee. Never show or imply free delivery (pickup is free).
+ *     Owner-supplied facts go in `localNotes` once they arrive (see
+ *     docs/seo/LAGOS-AREAS.md).
  */
 export interface AreaPlace {
   /** A real estate, road or landmark. */
@@ -153,7 +155,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much does delivery in Ikeja cost?",
-        a: "It depends on the exact address. Checkout works out the delivery fee and shows it before you pay. Ajao Estate is next door to the kitchen, and you can always collect for free.",
+        a: "It depends on the exact address. After you order, we'll contact you with your delivery fee. Ajao Estate is next door to the kitchen, and you can always collect for free.",
       },
       {
         q: "Can offices at Alausa order juice in bulk?",
@@ -234,7 +236,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "What does delivery to Isolo cost?",
-        a: "Checkout calculates the fee from your exact address and shows it before you pay. Isolo and Okota are close to our kitchen in Ajao Estate.",
+        a: "It depends on your exact address, and we'll contact you with the fee after you order. Isolo and Okota are close to our kitchen in Ajao Estate.",
       },
       {
         q: "Can I collect from the kitchen instead?",
@@ -325,7 +327,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Lekki?",
-        a: "It varies with the exact address, because Lekki is long. Checkout shows the delivery fee for your address before you pay.",
+        a: "It varies with the exact address, because Lekki is long. Once you've ordered, we'll contact you with the delivery fee for your address.",
       },
       {
         q: "Can I send juice as a gift to someone in Lekki?",
@@ -416,7 +418,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much does delivery to Ajah cost?",
-        a: "Checkout prices delivery for your exact address and shows the fee before you pay, so you know the full cost up front.",
+        a: "The fee depends on where in Ajah you are. We'll reach out with it after you place your order.",
       },
       {
         q: "Which size is best for a family?",
@@ -507,7 +509,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How is the delivery fee to VI worked out?",
-        a: "From your exact address. Checkout shows the fee before you pay, so there are no surprises.",
+        a: "From your exact address in VI. When your order comes in, we'll contact you to tell you the fee.",
       },
       {
         q: "Do you also deliver to Oniru?",
@@ -597,7 +599,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery in Ikoyi?",
-        a: "The delivery fee depends on your exact address and appears at checkout before payment.",
+        a: "The delivery fee depends on your exact address in Ikoyi. We'll get in touch with it after you order.",
       },
       {
         q: "Do you deliver gift boxes in Ikoyi?",
@@ -684,7 +686,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "What is the delivery fee to Lagos Island?",
-        a: "Checkout calculates it from the exact address and shows it before you pay.",
+        a: "It depends on the exact address on the Island. After you order, we'll contact you with it.",
       },
       {
         q: "Do you deliver to Obalende and CMS?",
@@ -764,7 +766,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Yaba?",
-        a: "The fee is calculated from your address at checkout and shown before you pay.",
+        a: "It depends on your Yaba address. We'll contact you with the fee once you've ordered.",
       },
       {
         q: "Is there a juice good for long study sessions?",
@@ -849,7 +851,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Surulere?",
-        a: "Checkout calculates the fee for your address and shows it before you pay.",
+        a: "That depends on where in Surulere you are. We'll let you know the fee after you order.",
       },
       {
         q: "How long does juice keep after delivery?",
@@ -931,7 +933,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "What does delivery to Gbagada cost?",
-        a: "It depends on your exact address. The fee is shown at checkout before you pay.",
+        a: "It depends on your exact address. We'll contact you with the Gbagada fee after you order.",
       },
       {
         q: "Can churches in Gbagada order in bulk?",
@@ -1027,7 +1029,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Maryland?",
-        a: "The delivery fee for your exact address is shown at checkout before you pay.",
+        a: "It depends on your exact Maryland address. Place your order and we'll contact you with the fee.",
       },
       {
         q: "Can I order for an office on Ikorodu Road?",
@@ -1109,7 +1111,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Magodo?",
-        a: "Checkout works out the fee for your address and shows it before you pay.",
+        a: "It depends on your phase and street in Magodo. After you order, we'll call or message you with the fee.",
       },
       {
         q: "Can I order for a party at home in Magodo?",
@@ -1197,7 +1199,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Ogba and Berger?",
-        a: "Checkout calculates the delivery fee for your address and shows it before you pay.",
+        a: "It depends on your address in Ogba or Berger. We'll contact you with the delivery fee after you order.",
       },
       {
         q: "Do you deliver to Ojodu Berger?",
@@ -1273,7 +1275,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Festac?",
-        a: "The fee depends on your address and is shown at checkout before you pay.",
+        a: "The fee depends on your Festac address. We'll get back to you with it after you order.",
       },
       {
         q: "Will the juice stay cold on the expressway?",
@@ -1353,7 +1355,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
     faqs: [
       {
         q: "Do you deliver fresh juice to Ikorodu?",
-        a: "Ikorodu is on our delivery map. Enter your address at checkout to see whether it can be delivered and what the delivery fee is before you pay.",
+        a: "Ikorodu is on our delivery map. Enter your address at checkout, and after you order we'll contact you about delivery there and your delivery fee.",
       },
       {
         q: "Will the juice still be cold after the trip up Ikorodu Road?",
@@ -1361,7 +1363,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much does delivery to Ikorodu cost?",
-        a: "Delivery fee shown at checkout. It depends on your exact address in Ikorodu, so the price is calculated for you before you pay.",
+        a: "It depends on your exact address in Ikorodu. We'll contact you with the delivery fee after you order.",
       },
       {
         q: "Can I order for a church harvest or school event in Ikorodu?",
@@ -1431,7 +1433,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
     faqs: [
       {
         q: "Do you deliver to Sangotedo and Abijo?",
-        a: "Enter your Sangotedo or Abijo address at checkout. If it can be delivered you will see the delivery fee before you pay, and you can always ask us on WhatsApp first.",
+        a: "Enter your Sangotedo or Abijo address at checkout. After you order we'll contact you with the delivery fee, and you can always ask us on WhatsApp first.",
       },
       {
         q: "Will the juice be cold after such a long ride?",
@@ -1439,7 +1441,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "What does delivery to Sangotedo cost?",
-        a: "Delivery fee shown at checkout. It is calculated for your exact address, so you know the full cost before paying.",
+        a: "It is worked out for your exact Sangotedo address. We'll reach out with the delivery fee once you've ordered.",
       },
       {
         q: "Can you supply juice for a children's party in my estate?",
@@ -1447,7 +1449,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "Do you deliver to Awoyaya and Lakowe?",
-        a: "These estates are further along the expressway past Sangotedo. Enter your address at checkout to see whether we can deliver there and what the delivery fee is, or ask us on WhatsApp first.",
+        a: "These estates are further along the expressway past Sangotedo. Ask us on WhatsApp first if you're not sure we reach you. After you order, we'll contact you with the delivery fee.",
       },
     ],
     nearby: ["ajah", "chevron", "lekki"],
@@ -1524,11 +1526,11 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
     faqs: [
       {
         q: "Do you deliver inside VGC and Ikota?",
-        a: "Enter your VGC or Ikota address at checkout to confirm delivery and see the fee. Add the resident's name and phone number so the gate can let the rider in.",
+        a: "Yes. Enter your VGC or Ikota address at checkout, and we'll contact you with the delivery fee after you order. Add the resident's name and phone number so the gate can let the rider in.",
       },
       {
         q: "How much is delivery to Chevron?",
-        a: "Delivery fee shown at checkout, calculated for your exact address before you pay.",
+        a: "It depends on your exact address around Chevron. We'll tell you the delivery fee after you place your order.",
       },
       {
         q: "Can an office on Chevron Drive order juice every week?",
@@ -1614,7 +1616,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
     faqs: [
       {
         q: "Do you deliver to Oniru Estate?",
-        a: "Enter your Oniru address at checkout to confirm delivery. The delivery fee is calculated for your address and shown before you pay.",
+        a: "Enter your Oniru address at checkout. The delivery fee depends on your address, and we'll contact you with it after you order.",
       },
       {
         q: "Can you deliver juice to an event at Landmark Beach or on Water Corporation Drive?",
@@ -1622,11 +1624,11 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Oniru?",
-        a: "Delivery fee shown at checkout. It depends on your exact address in Oniru.",
+        a: "It depends on your exact address in Oniru. We'll message or call you with the fee after you order.",
       },
       {
         q: "Is Oniru covered by your Victoria Island deliveries?",
-        a: "Oniru is right next to VI and served on the same run from our kitchen. Either way, checkout prices delivery for your exact address.",
+        a: "Oniru is right next to VI and served on the same run from our kitchen. Either way, the delivery fee depends on your exact address, and we'll contact you with it after you order.",
       },
       {
         q: "Can you deliver to a short-let apartment in Oniru?",
@@ -1702,7 +1704,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Ilupeju?",
-        a: "Delivery fee shown at checkout, calculated from your exact address before you pay.",
+        a: "It depends on your exact address in Ilupeju. After you order, we'll get in touch with the delivery fee.",
       },
       {
         q: "Is Ilupeju close to your kitchen?",
@@ -1783,11 +1785,11 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
     faqs: [
       {
         q: "Do you deliver to Ogudu GRA and Ketu?",
-        a: "Enter your address at checkout to confirm delivery and see the delivery fee before you pay.",
+        a: "Enter your Ogudu GRA or Ketu address at checkout. We'll contact you with your delivery fee after you order.",
       },
       {
         q: "How much is delivery to Ojota?",
-        a: "Delivery fee shown at checkout. It is worked out from your exact address.",
+        a: "It is worked out from your exact address around Ojota. Once you've ordered, we'll contact you with the fee.",
       },
       {
         q: "Can I order for a family event in Ogudu?",
@@ -1862,7 +1864,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
     faqs: [
       {
         q: "Do you deliver to offices in Apapa?",
-        a: "Enter your Apapa address at checkout to confirm delivery and see the fee. Add the company name and a phone number for reception.",
+        a: "Yes. Enter your Apapa address at checkout and we'll contact you with the delivery fee after you order. Add the company name and a phone number for reception.",
       },
       {
         q: "Can you deliver inside the port?",
@@ -1870,7 +1872,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "How much is delivery to Apapa?",
-        a: "Delivery fee shown at checkout, based on your exact address in Apapa.",
+        a: "It depends on your exact address in Apapa. We'll let you know the delivery fee once your order is in.",
       },
       {
         q: "Will traffic affect my order?",
@@ -1878,7 +1880,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "Do you deliver to homes in Apapa GRA?",
-        a: "Enter your address at checkout to confirm delivery and see the fee. Add your house number and a phone number in case the gate needs to call you.",
+        a: "Yes. Enter your GRA address at checkout, and we'll contact you with the delivery fee after you order. Add your house number and a phone number in case the gate needs to call you.",
       },
     ],
     nearby: ["festac", "lagos-island", "surulere", "isolo-okota"],
@@ -1943,11 +1945,11 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
     faqs: [
       {
         q: "Do you deliver to Agege and Dopemu?",
-        a: "Enter your address at checkout to confirm delivery and see the delivery fee before you pay.",
+        a: "Yes. Enter your Agege or Dopemu address at checkout. After you order, we'll get in touch with your delivery fee.",
       },
       {
         q: "How much is delivery to Agege?",
-        a: "Delivery fee shown at checkout. It is worked out for your exact address.",
+        a: "It is worked out for your exact address in Agege. We'll contact you with it after you order.",
       },
       {
         q: "Is Agege close to your kitchen?",
@@ -1959,7 +1961,7 @@ export const DELIVERY_AREAS: DeliveryArea[] = [
       },
       {
         q: "Do you deliver as far as Abule Egba and Iju?",
-        a: "Enter your address at checkout to see whether delivery is available and what the delivery fee is. Add a landmark, because these roads are long and the streets off them can be hard to find.",
+        a: "Enter your address at checkout, and after you order we'll contact you about delivery and your delivery fee. Add a landmark, because these roads are long and the streets off them can be hard to find.",
       },
     ],
     nearby: ["ikeja", "ogba-omole", "maryland"],
