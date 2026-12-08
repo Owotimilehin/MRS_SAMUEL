@@ -10,7 +10,7 @@ cover_url: /media/press/factory-ribbon.webp
 ---
 Mrs. Samuel has opened a new juice factory at 4 Kudirat Adenekan Street, Oke-Afa, Lagos. It lets us buy more fruit straight from Nigerian farmers, waste less of it, and keep making juice the way we always have: with nothing added and nothing removed.
 
-We shared the news at a press conference at the factory, and [Vanguard covered it on 8 December 2026](https://www.vanguardngr.com/2026/12/fruit-wastage-firm-targets-farmers-with-new-factory/).
+We shared the news at our media launch and press conference in Lagos, followed by a tour of the factory, and [Vanguard covered it on 8 December 2026](https://www.vanguardngr.com/2026/12/fruit-wastage-firm-targets-farmers-with-new-factory/).
 
 ![Guests fill the hall at the Mrs. Samuel factory launch in Oke-Afa, Lagos](/media/press/launch-hall.webp "A full house at our factory launch and press conference")
 
