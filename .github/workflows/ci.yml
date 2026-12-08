@@ -55,6 +55,8 @@ jobs:
           JWT_SIGNING_KEY: test-key-not-for-production-XXXXXXXXXXXXXX
           PUBLIC_API_URL: http://localhost:3001
           PUBLIC_ADMIN_URL: http://localhost:3000
-        run: pnpm test
+        # --no-bail: one failing package must not hide the results of the others
+        # (a worker failure used to cut the API's database tests off mid-run).
+        run: pnpm -r --no-bail test
       - name: Build
         run: pnpm build
