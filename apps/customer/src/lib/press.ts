@@ -42,3 +42,78 @@ export const FEATURES: Feature[] = [
     blurb: "Showcased our range of 100% fresh juice flavours.",
   },
 ];
+
+/**
+ * News coverage of Mrs. Samuel, shown in the home page "In the news" strip.
+ * Same rules as FEATURES: our own neutral summary, never a quote we did not
+ * check word for word. No outlet logos (we don't own them): the name is text.
+ * The strip only shows an item once its blog post (blogSlug) is published.
+ */
+export interface PressPhoto {
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+}
+
+export interface PressCoverage {
+  outlet: string;
+  headline: string;
+  /** ISO date (YYYY-MM-DD) the piece was published. */
+  date: string;
+  /** The outlet's article. */
+  url: string;
+  /** Slug of our blog post about the same news; the strip's main link. */
+  blogSlug: string;
+  /** Our one-line summary, in our own words. */
+  summary: string;
+  /** First photo is the main one; an optional second is a small inset. */
+  photos: [PressPhoto, ...PressPhoto[]];
+}
+
+export const PRESS_COVERAGE: PressCoverage[] = [
+  {
+    outlet: "Vanguard",
+    headline: "Fruit wastage: Firm targets farmers with new factory",
+    date: "2026-12-08",
+    url: "https://www.vanguardngr.com/2026/12/fruit-wastage-firm-targets-farmers-with-new-factory/",
+    blogSlug: "new-factory-oke-afa-lagos",
+    summary:
+      "We opened our new juice factory in Oke-Afa, Lagos, to buy more fruit straight from Nigerian farmers and cut fruit waste.",
+    photos: [
+      {
+        src: "/media/press/factory-ribbon.webp",
+        alt: "Cutting the ribbon on the red door of the new Mrs. Samuel juice factory in Oke-Afa, Lagos",
+        width: 1400,
+        height: 933,
+      },
+      {
+        src: "/media/press/factory-brand-wall.webp",
+        alt: "The Mrs. Samuel Fruit Juice logo on a wall inside the new factory",
+        width: 1400,
+        height: 933,
+      },
+    ],
+  },
+];
+
+/** "8 December 2026" from "2026-12-08", without timezone drift. */
+export function formatPressDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** The newest coverage whose blog post is published (its slug is in `slugs`), else null. */
+export function latestPublishedCoverage(
+  slugs: Iterable<string>,
+  coverage: PressCoverage[] = PRESS_COVERAGE,
+): PressCoverage | null {
+  const published = new Set(slugs);
+  return coverage.find((c) => published.has(c.blogSlug)) ?? null;
+}

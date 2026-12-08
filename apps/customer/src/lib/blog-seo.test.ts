@@ -32,6 +32,26 @@ describe("extractFaqs", () => {
     ]);
   });
 
+  it("leaves image markdown out of answers", () => {
+    const md = [
+      "## FAQ",
+      "",
+      "### Where is the factory?",
+      "",
+      '![The factory door](/media/press/factory-ribbon.webp "Opening day")',
+      "",
+      "In Oke-Afa, Lagos. ![inline](/media/x.webp)",
+      "",
+      "![a](/a.webp)",
+      "![b](/b.webp)",
+      "",
+      "### Photos only?",
+      "",
+      "![a](/a.webp)",
+    ].join("\n");
+    expect(extractFaqs(md)).toEqual([{ q: "Where is the factory?", a: "In Oke-Afa, Lagos." }]);
+  });
+
   it("returns [] without an FAQ section", () => {
     expect(extractFaqs("## Benefits\n\n### One\n\nText")).toEqual([]);
   });

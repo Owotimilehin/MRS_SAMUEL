@@ -6,12 +6,24 @@ import { requireAuth, requireCapability } from "../middleware/auth.js";
 import { writeAudit } from "../middleware/audit.js";
 import { BusinessError } from "../lib/errors.js";
 
+/**
+ * A post's cover photo: an absolute http(s) URL, or a site-relative path under
+ * /media/ (files the storefront serves itself, e.g. /media/press/x.webp).
+ */
+export const CoverUrl = z.union([
+  z
+    .string()
+    .url()
+    .refine((u) => /^https?:\/\//i.test(u), "cover_url must be http(s) or a /media/ path"),
+  z.string().regex(/^\/media\/[^\s?#]+$/, "cover_url must be http(s) or a /media/ path"),
+]);
+
 const CreatePost = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/, "slug must be kebab-case"),
   title: z.string().min(1).max(200),
   excerpt: z.string().max(500).nullable().optional(),
   body_md: z.string().min(1),
-  cover_url: z.string().url().nullable().optional(),
+  cover_url: CoverUrl.nullable().optional(),
   author: z.string().max(120).nullable().optional(),
   read_mins: z.number().int().positive().max(120).nullable().optional(),
   category: z.string().max(60).nullable().optional(),
@@ -23,7 +35,7 @@ const PatchPost = z.object({
   title: z.string().min(1).max(200).optional(),
   excerpt: z.string().max(500).nullable().optional(),
   body_md: z.string().min(1).optional(),
-  cover_url: z.string().url().nullable().optional(),
+  cover_url: CoverUrl.nullable().optional(),
   author: z.string().max(120).nullable().optional(),
   read_mins: z.number().int().positive().max(120).nullable().optional(),
   category: z.string().max(60).nullable().optional(),

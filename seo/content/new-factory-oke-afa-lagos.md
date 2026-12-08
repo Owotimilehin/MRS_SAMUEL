@@ -4,11 +4,15 @@ title: Our New Juice Factory in Oke-Afa, Lagos
 excerpt: Mrs. Samuel has opened a new juice factory in Oke-Afa, Lagos, to buy more fruit straight from Nigerian farmers and cut fruit waste. Here's what it means.
 read_mins: 4
 author: Mrs. Samuel Kitchen
+category: Press
+cover_url: /media/press/factory-ribbon.webp
 ```
 ---
 Mrs. Samuel has opened a new juice factory at 4 Kudirat Adenekan Street, Oke-Afa, Lagos. It lets us buy more fruit straight from Nigerian farmers, waste less of it, and keep making juice the way we always have: with nothing added and nothing removed.
 
 We shared the news at a press conference at the factory, and [Vanguard covered it on 8 December 2026](https://www.vanguardngr.com/2026/12/fruit-wastage-firm-targets-farmers-with-new-factory/).
+
+![Guests fill the hall at the Mrs. Samuel factory launch in Oke-Afa, Lagos](/media/press/launch-hall.webp "A full house at our factory launch and press conference")
 
 TODO(owner): our site says every bottle is pressed in our kitchen in Ajao Estate, Ikeja. Confirm whether Oke-Afa replaces Ajao Estate or runs alongside it, and update this post and the site to match before publishing.
 
@@ -17,6 +21,9 @@ TODO(owner): our site says every bottle is pressed in our kitchen in Ajao Estate
 A lot of good fruit in Nigeria never reaches anyone. It ripens on the farm or in the market and spoils before it can be processed or delivered.
 
 Our General Manager, Yetunde Agwuigbede, explained at the launch that a steady relationship with farmers helps both sides. Farmers get a buyer they can rely on. We get a steady supply of fresh fruit to press.
+
+![Guests in hairnets tour the clean production floor of the new factory](/media/press/factory-floor.webp "Guests touring the new production floor")
+![A group of guests in hairnets on the factory tour](/media/press/factory-tour.webp "Hairnets on: the factory tour")
 
 TODO(owner): add how farmers can sell to us (who to contact, which fruits we buy), if we want farmers to reach out through this post.
 
@@ -32,9 +39,14 @@ Instead, we work on the delivery side. Every bottle is cold-pressed, kept cold a
 
 A representative of the Standards Organisation of Nigeria (SON), speaking for the Director-General, attended the launch. SON welcomed the investment and stressed that products must meet quality standards. We agree, and we hold ourselves to them.
 
-TODO(owner): add a photo from the press conference, and any SON or NAFDAC registration details we want to show here.
+![A speaker at the Mrs. Samuel press conference](/media/press/press-conference-stage.webp "On stage at the press conference")
+![A guest smiling with a Mrs. Samuel gift bag](/media/press/launch-guest.webp "A guest at the launch")
+
+TODO(owner): add any SON or NAFDAC registration details we want to show here, or delete this line.
 
 ## What this means for you
+
+![The Mrs. Samuel Fruit Juice logo on the factory wall](/media/press/factory-brand-wall.webp "Our new home in Oke-Afa")
 
 The juice in your bottle stays the same: fresh fruit and vegetables, cold-pressed, with no concentrates, no added sugar and no preservatives. A closer link with farmers means more of that fruit comes straight from the people who grow it.
 
