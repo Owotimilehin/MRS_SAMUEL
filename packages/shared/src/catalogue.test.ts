@@ -74,6 +74,12 @@ describe("cart wording", () => {
     expect(paymentMessagePreview("SO-2026-00042", 3500)).toBe("Sent payment link for SO-2026-00042 (₦3,500)");
   });
 
+  it("a delivery with no fee set never says ₦0: it says we'll be in touch and the total is for the juice only", () => {
+    const body = paymentMessageBody({ orderNumber: "SO-2026-00042", lines: [line()], fulfilment: "delivery", deliveryFeeNgn: 0, branchName: null, totalNgn: 3000 });
+    expect(body).toContain("\nDelivery: we'll contact you with your delivery fee\nTotal (juice only): ₦3,000\n");
+    expect(body).not.toContain("₦0");
+  });
+
   it("the payment message shows the discount line when the order has one", () => {
     const body = paymentMessageBody({
       orderNumber: "SO-2026-00042",

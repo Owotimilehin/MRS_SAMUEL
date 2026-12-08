@@ -668,7 +668,7 @@ describe("selling in WhatsApp chat", () => {
     expect(((await res.json()) as Placed).data.total_ngn).toBe(4500);
     const [order] = await ordersOf(conv.customerId);
     expect(order).toMatchObject({ subtotalNgn: 4500, totalNgn: 4500 });
-    expect(interactiveOf(sentMessages()[0]!).body!.text).toContain("Total: ₦4,500");
+    expect(interactiveOf(sentMessages()[0]!).body!.text).toContain("Delivery: we'll contact you with your delivery fee\nTotal (juice only): ₦4,500\n");
     // A request cannot smuggle a price or a total in.
     const other = await sendCart([{ variantId: pine330, quantity: 1 }]);
     const tampered = await call(agent, "POST", `/inbox/chat-orders/${other.cart.id}/place`, { ...placeBody([{ variant_id: pine330, quantity: 1 }]), total_ngn: 1 });
