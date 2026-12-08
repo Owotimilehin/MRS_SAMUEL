@@ -8,6 +8,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { SiteShell } from "@/components/SiteShell";
 import { CLUSTERS, HARD_EDGED_DECOR } from "@/lib/visuals";
 import { seo, articleLd, breadcrumbLd, faqPageLd } from "@/lib/seo";
+import { pressCitationsFor } from "@/lib/press";
 import { IMG_SIZE, webpSrc } from "@/lib/media";
 
 export const Route = createFileRoute("/blog/$slug")({
@@ -45,6 +46,7 @@ export const Route = createFileRoute("/blog/$slug")({
           path,
           author: post.author,
           ...(post.publishedAt ? { datePublished: post.publishedAt } : {}),
+          citation: pressCitationsFor(post.slug),
         }),
         breadcrumbLd([
           { name: "Home", path: "/" },
