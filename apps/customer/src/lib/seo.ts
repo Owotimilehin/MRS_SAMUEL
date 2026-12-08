@@ -10,6 +10,7 @@
  *     jsonLd: [organizationLd(), breadcrumbLd([...])],
  *   })
  */
+import { pressNewsArticlesLd } from "./press";
 
 export const SITE_URL = "https://mrssamuel.com";
 export const SITE_NAME = "Mrs. Samuel Fruit Juice";
@@ -166,6 +167,8 @@ export function organizationLd(): object {
       },
     ],
     sameAs: ["https://instagram.com/Mrs_samuelfruitjuice"],
+    // Press coverage of the brand (Vanguard, The Nation, …): tells search engines who wrote about us.
+    subjectOf: pressNewsArticlesLd(),
   };
 }
 
@@ -224,6 +227,8 @@ export function articleLd(a: {
   path: string;
   author?: string;
   datePublished?: string;
+  /** schema.org NewsArticle nodes this post is based on (press coverage). */
+  citation?: object[];
 }): object {
   return {
     "@context": "https://schema.org",
@@ -236,6 +241,7 @@ export function articleLd(a: {
     author: { "@type": "Organization", name: a.author || SITE_NAME },
     publisher: { "@id": `${SITE_URL}/#organization` },
     ...(a.datePublished ? { datePublished: a.datePublished } : {}),
+    ...(a.citation && a.citation.length ? { citation: a.citation } : {}),
   };
 }
 

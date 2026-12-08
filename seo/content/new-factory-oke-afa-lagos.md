@@ -10,7 +10,7 @@ cover_url: /media/press/factory-ribbon.webp
 ---
 Mrs. Samuel has opened a new juice factory at 4 Kudirat Adenekan Street, Oke-Afa, Lagos. It lets us buy more fruit straight from Nigerian farmers, waste less of it, and keep making juice the way we always have: with nothing added and nothing removed.
 
-We shared the news at a press conference at the factory, and [Vanguard covered it on 8 December 2026](https://www.vanguardngr.com/2026/12/fruit-wastage-firm-targets-farmers-with-new-factory/).
+We shared the news at our media launch and press conference in Lagos, followed by a tour of the factory, and [Vanguard covered it on 8 December 2026](https://www.vanguardngr.com/2026/12/fruit-wastage-firm-targets-farmers-with-new-factory/).
 
 ![Guests fill the hall at the Mrs. Samuel factory launch in Oke-Afa, Lagos](/media/press/launch-hall.webp "A full house at our factory launch and press conference")
 
@@ -20,7 +20,7 @@ TODO(owner): our site says every bottle is pressed in our kitchen in Ajao Estate
 
 A lot of good fruit in Nigeria never reaches anyone. It ripens on the farm or in the market and spoils before it can be processed or delivered.
 
-Our General Manager, Yetunde Agwuigbede, explained at the launch that a steady relationship with farmers helps both sides. Farmers get a buyer they can rely on. We get a steady supply of fresh fruit to press.
+Our General Manager, Yetunde Agwuigbede, explained at the launch that a steady relationship with farmers helps both sides. Farmers get a buyer they can rely on. We get a steady supply of fresh fruit to press. Read more from [Yetunde Agwuigbede's speech](/blog/yetunde-agwuigbede-farmers-fruit-waste).
 
 ![Guests in hairnets tour the clean production floor of the new factory](/media/press/factory-floor.webp "Guests touring the new production floor")
 ![A group of guests in hairnets on the factory tour](/media/press/factory-tour.webp "Hairnets on: the factory tour")
@@ -29,7 +29,11 @@ TODO(owner): add how farmers can sell to us (who to contact, which fruits we buy
 
 ## Nothing added, nothing removed
 
-We have made juice in Lagos since 2021, and from day one it has had no preservatives and no additives. Our co-founder and COO, Onyinye Samuel, put it simply at the launch: "Nothing added, nothing removed."
+We have made juice in Lagos since 2021, and from day one it has had no preservatives and no additives. Our co-founder and COO, Onyinye Samuel, put it simply at the launch:
+
+> "Mrs Samuel Fruit Juice doesn't add anything. It's strictly the way God made it. We produce it with the water God has put into it. Nothing added, nothing removed."
+
+Read more from [Onyinye Samuel's speech](/blog/onyinye-samuel-nothing-added-nothing-removed).
 
 That choice has a cost. Juice with no preservatives has a short shelf life, which makes it hard to sell far outside Lagos. Some customers have asked us to add preservatives so the bottles last longer. We have said no, and we are keeping it that way.
 
@@ -43,6 +47,14 @@ A representative of the Standards Organisation of Nigeria (SON), speaking for th
 ![A guest smiling with a Mrs. Samuel gift bag](/media/press/launch-guest.webp "A guest at the launch")
 
 TODO(owner): add any SON or NAFDAC registration details we want to show here, or delete this line.
+
+## In the press
+
+Our factory launch was covered by two national newspapers on 8 December 2026.
+
+**Vanguard:** "Fruit wastage: Firm targets farmers with new factory". [Read the full story on Vanguard](https://www.vanguardngr.com/2026/12/fruit-wastage-firm-targets-farmers-with-new-factory/).
+
+**The Nation:** "Firm opens factory, targets wider market". [Read the full story on The Nation](https://thenationonlineng.net/firm-opens-factory-targets-wider-market/).
 
 ## What this means for you
 
