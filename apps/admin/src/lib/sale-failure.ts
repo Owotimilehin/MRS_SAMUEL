@@ -54,6 +54,7 @@ export function plainFailureReason(lastError: string | undefined, httpStatus?: n
   const msg = (lastError ?? "").trim();
   const m = msg.toLowerCase();
   if (m.includes("insufficient stock")) return "Not enough stock on the system for this sale.";
+  if (m.includes("out of season")) return "This juice is out of season, so the system won't sell it.";
   if (m.includes("open a shift") || m.includes("shift")) return "The shift was closed before this sale was sent.";
   if (m.includes("cannot pay from cancelled")) return "This sale was cancelled on the system, so the payment couldn't be added.";
   if (m.startsWith("cannot pay from")) return "The system already has this sale in a different state, so the payment couldn't be added.";

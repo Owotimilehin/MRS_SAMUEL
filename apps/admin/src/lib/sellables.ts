@@ -34,7 +34,8 @@ export function priceForVariant(
  * API's public-catalog) but the till must still sell it — there may be stock on
  * hand and the counter is the source of truth for what staff can ring up. Only
  * soft-deleted variants are dropped, and the sync layer already excludes those.
- * A deactivated *product* (a whole flavour discontinued) is still skipped.
+ * A deactivated *product* (a whole flavour discontinued) is still skipped, and
+ * so is an out-of-season Seasonal Blend (the server refuses those sales too).
  */
 export function buildSellables(
   products: ProductRow[],
@@ -46,6 +47,7 @@ export function buildSellables(
     .map((v) => {
       const product = byProduct.get(v.product_id);
       if (!product || !product.is_active) return null;
+      if (product.is_seasonal && product.in_season === false) return null;
       return { product, variant: v, price: priceForVariant(prices, product.id, v.id) };
     })
     .filter((s): s is Sellable => s !== null)

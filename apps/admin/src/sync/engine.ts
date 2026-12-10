@@ -234,6 +234,8 @@ interface PullResponse {
       category: string;
       ingredients: string[];
       isActive: boolean;
+      isSeasonal?: boolean;
+      inSeason?: boolean;
       imageUrl?: string | null;
     }>;
     variants: Array<{
@@ -342,6 +344,8 @@ export async function pullDeltas(branchId: string): Promise<void> {
           category: p.category,
           ingredients: p.ingredients,
           is_active: p.isActive,
+          is_seasonal: p.isSeasonal ?? false,
+          in_season: p.inSeason ?? true,
           image_url: p.imageUrl ?? null,
         });
       }

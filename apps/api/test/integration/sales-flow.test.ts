@@ -5,7 +5,7 @@ import { v4 as uuid } from "uuid";
 import { setupTestDb, seedOwner, loginAs, stockBalance } from "./helpers.js";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { stockLedger, type DbClient } from "@ms/db";
+import { product as productTable, stockLedger, type DbClient } from "@ms/db";
 
 interface Branch { id: string; name: string }
 interface Product { id: string; name: string; slug: string }
@@ -352,5 +352,35 @@ describe("Phase 2 walk-up sale flow", () => {
     expect(res.body.data.ledger.length).toBeGreaterThan(0);
     expect(res.body.data.sales.length).toBeGreaterThan(0);
     expect(res.body.next_cursor).toBeTruthy();
+  });
+
+  it("an out-of-season Seasonal Blend cannot be sold at the till; in season it can", async () => {
+    await db.update(productTable).set({ isSeasonal: true, inSeason: false }).where(eq(productTable.id, product.id));
+    try {
+      const blocked = await call<{ error: { code: string; message: string } }>(
+        "POST",
+        `/v1/branches/${branch.id}/sales`,
+        {
+          channel: "walkup",
+          items: [{ product_id: product.id, quantity: 1 }],
+          payment_method: "transfer",
+          created_at_local: new Date().toISOString(),
+        },
+      );
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.error.code).toBe("out_of_season");
+      expect(blocked.body.error.message.toLowerCase()).toContain("out of season");
+
+      await db.update(productTable).set({ inSeason: true }).where(eq(productTable.id, product.id));
+      const allowed = await call<{ data: { id: string } }>("POST", `/v1/branches/${branch.id}/sales`, {
+        channel: "walkup",
+        items: [{ product_id: product.id, quantity: 1 }],
+        payment_method: "transfer",
+        created_at_local: new Date().toISOString(),
+      });
+      expect(allowed.status).toBe(201);
+    } finally {
+      await db.update(productTable).set({ isSeasonal: false, inSeason: true }).where(eq(productTable.id, product.id));
+    }
   });
 });
