@@ -185,10 +185,7 @@ export function ProductDetail({ product, onClose }: Props) {
                     Out of season
                   </button>
                   <p className="mt-2 text-center text-xs text-[color:var(--brand)]/70">
-                    Back when the fruit is.{" "}
-                    <a href={preorderRequestHref(product.id)} className="font-semibold underline underline-offset-4">
-                      Request a pre-order
-                    </a>
+                    Back when the fruit is.
                   </p>
                 </div>
               ) : sizeAvailable(product, size) > 0 ? (

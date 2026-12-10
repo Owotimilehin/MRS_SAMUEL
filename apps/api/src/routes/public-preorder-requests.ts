@@ -1,8 +1,9 @@
 /**
  * POST /v1/public/preorder-requests: a customer asks for a pre-order (website
  * updates, December 2026, track D). Anonymous, like checkout: the same bot
- * check (Turnstile) and the same rate limit. Any active juice and size may be
- * asked for, sold out and out of season included. Nothing is reserved or
+ * check (Turnstile) and the same rate limit. Any active, in-season juice and
+ * size may be asked for, sold out included; an out-of-season juice is refused
+ * (409 out_of_season). Nothing is reserved or
  * charged; the customer is sent to the order page for the new code, which says
  * "Waiting for our reply" until staff decide.
  */

@@ -113,6 +113,12 @@ online_available = max(0, shop + factory - committed)
   season", "Back when the fruit is", and cannot be added. Their product pages
   stay live and indexable, with the same label. Seasonal juices do not also
   appear in the main grid.
+- An out-of-season juice cannot be pre-ordered either (owner rule, 7 December
+  2026; it could until then). The pre-order form does not list it, its product
+  page has no pre-order link, `POST /v1/public/preorder-requests` refuses it
+  with HTTP 409 `out_of_season`, and staff cannot accept a request for a juice
+  that went out of season after it was sent (they decline it, or switch the
+  juice back in season). The till is not covered: staff can still ring one up.
 
 ## Track C: discounts and upsell
 
@@ -181,8 +187,9 @@ It is its own route, separate from checkout.
   'pending'`, no reservation, no payment session. Every existing list, report,
   queue, reminder and expiry job must ignore `is_preorder_request` rows that are
   not `accepted`.
-- `POST /v1/public/preorder-requests`: items (any active juice, any size,
-  including sold-out and out-of-season), name, phone, optional email, address,
+- `POST /v1/public/preorder-requests`: items (any active, in-season juice, any
+  size, including sold-out; an out-of-season juice is refused, see Seasonal
+  Blends), name, phone, optional email, address,
   state, wanted date, note. Same bot check and rate limit as checkout. Prices
   are taken from the current price list. Discount rules apply as for an online
   order and are recomputed at acceptance.

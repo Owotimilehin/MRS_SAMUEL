@@ -4,8 +4,9 @@
  *
  *   request   POST /v1/public/preorder-requests: a sale_order row in status
  *             'draft', payment pending, no reservation, no payment session, no
- *             stock check (sold-out and out-of-season juices are fine). It
- *             shows in no list, report, queue or job.
+ *             stock check (a sold-out juice is fine). It shows in no list,
+ *             report, queue or job. An out-of-season juice is refused, on the
+ *             request and again on accept.
  *   accept    staff set the delivery date and how the customer is told. Same
  *             row, same order number: confirmed, is_preorder, pay by +48h,
  *             discount worked out again. Pays through the pay-again session.
@@ -204,12 +205,12 @@ describe("pre-order requests", () => {
     return { creates };
   }
 
-  it("saves a request as a draft: sold-out and out-of-season juices, no reservation, no payment session, no stock taken", async () => {
+  it("saves a request as a draft: sold-out juice included, no reservation, no payment session, no stock taken", async () => {
     const opay = stubOpay("PENDING");
     const before = await onlineAvailableVariant(db, { branchId, variantId: inStock.v330 });
     const r = await sendRequest([
       { variant_id: soldOut.v330, quantity: 2 },
-      { variant_id: seasonal.v650, quantity: 1 },
+      { variant_id: soldOut.v650, quantity: 1 },
       { variant_id: inStock.v330, quantity: 3 },
     ]);
     expect(r.res.status).toBe(201);
@@ -334,9 +335,54 @@ describe("pre-order requests", () => {
     expect((await row(req.id)).subtotalNgn).toBe(subtotalBefore);
   });
 
+  it("an out-of-season juice cannot be requested: refused, and nothing is saved", async () => {
+    const phone = nextPhone();
+    const count = async () =>
+      (await db.select({ id: saleOrder.id }).from(saleOrder).where(eq(saleOrder.isPreorderRequest, true))).length;
+    const before = await count();
+    // Alone, and mixed in with a juice that can be asked for.
+    for (const items of [
+      [{ variant_id: seasonal.v650, quantity: 1 }],
+      [
+        { variant_id: soldOut.v330, quantity: 2 },
+        { variant_id: seasonal.v330, quantity: 1 },
+      ],
+    ]) {
+      const r = await sendRequest(items, { phone });
+      expect(r.res.status).toBe(409);
+      const err = r.body["error"] as { code: string; message: string };
+      expect(err.code).toBe("out_of_season");
+      expect(err.message).toBe("Out of season: Tropical Mango Request. Back when the fruit is.");
+    }
+    expect(await count()).toBe(before);
+  });
+
+  it("a juice that goes out of season after the request cannot be accepted, only declined", async () => {
+    const mango = await juice("Late Season Mango");
+    await db.update(product).set({ isSeasonal: true, inSeason: true }).where(eq(product.id, mango.productId));
+    const req = await place([{ variant_id: mango.v650, quantity: 2 }]);
+    const stays = await place([{ variant_id: mango.v330, quantity: 1 }]);
+    await db.update(product).set({ inSeason: false }).where(eq(product.id, mango.productId));
+
+    const refused = await accept(req.id);
+    expect(refused.status).toBe(409);
+    const err = ((await refused.json()) as { error: { code: string; message: string } }).error;
+    expect(err.code).toBe("out_of_season");
+    expect(err.message).toContain("Late Season Mango is out of season");
+    expect(await row(req.id)).toMatchObject({ status: "draft", preorderRequestStatus: "requested", isPreorder: false });
+
+    expect((await decline(req.id, { reason: "Out of season" })).status).toBe(200);
+    expect(await row(req.id)).toMatchObject({ status: "cancelled", preorderRequestStatus: "declined" });
+
+    // Back in season: the other request can be accepted as normal.
+    await db.update(product).set({ inSeason: true }).where(eq(product.id, mango.productId));
+    expect((await accept(stays.id)).status).toBe(200);
+    expect(await row(stays.id)).toMatchObject({ status: "confirmed", preorderRequestStatus: "accepted" });
+  });
+
   it("lists requests for staff, newest first, with customer, items, total and wanted date", async () => {
     const older = await place([{ variant_id: soldOut.v330, quantity: 1 }]);
-    const newer = await place([{ variant_id: seasonal.v330, quantity: 4 }]);
+    const newer = await place([{ variant_id: soldOut.v650, quantity: 4 }]);
     const res = await app.request("/v1/preorder-requests", { headers: owner });
     expect(res.status).toBe(200);
     const list = ((await res.json()) as { data: Array<Json & { id: string; items: Json[] }> }).data;
@@ -351,7 +397,7 @@ describe("pre-order requests", () => {
       delivery_address: "4 Request Road, Lekki",
       total_ngn: newer.total_ngn,
     });
-    expect(n.items).toEqual([expect.objectContaining({ name: "Tropical Mango Request", size_ml: 330, quantity: 4 })]);
+    expect(n.items).toEqual([expect.objectContaining({ name: "Sold Out Zobo", size_ml: 650, quantity: 4 })]);
   });
 
   it("permissions: deciding needs orders.manage; branch staff only see and decide their own branch", async () => {
@@ -507,7 +553,7 @@ describe("pre-order requests", () => {
   });
 
   it("accept with WhatsApp but no chat with the customer: still accepted, staff told to send it by hand", async () => {
-    const req = await place([{ variant_id: seasonal.v330, quantity: 1 }]);
+    const req = await place([{ variant_id: soldOut.v330, quantity: 1 }]);
     const res = await accept(req.id, { notify_method: "whatsapp" });
     expect(res.status).toBe(200);
     const data = ((await res.json()) as { data: { whatsapp: { sent: boolean; problem: string }; message: { text: string } } }).data;
@@ -611,7 +657,7 @@ describe("pre-order requests", () => {
   });
 
   it("decline: closed with the reason, never a sale, nothing owed", async () => {
-    const req = await place([{ variant_id: seasonal.v650, quantity: 2 }]);
+    const req = await place([{ variant_id: soldOut.v650, quantity: 2 }]);
     const res = await decline(req.id, { reason: "No mangoes until March" });
     expect(res.status).toBe(200);
     const data = ((await res.json()) as { data: Json & { message: { text: string }; whatsapp: unknown } }).data;

@@ -37,7 +37,7 @@ function product(over: Partial<Product>): Product {
 }
 
 describe("requestOptions", () => {
-  it("lists every size, with sold-out and out-of-season ones labelled", () => {
+  it("lists every size that can be asked for: sold-out ones labelled, out-of-season juices left out", () => {
     const opts = requestOptions([
       product({}),
       product({
@@ -58,15 +58,21 @@ describe("requestOptions", () => {
         priceNgn: 3500,
         label: "Sold out",
       },
-      {
-        variantId: "m650",
-        slug: "mango",
-        name: "Mango",
-        size: "650ml",
-        priceNgn: 3500,
-        label: "Out of season",
-      },
     ]);
+  });
+
+  it("a link for an out-of-season juice preselects nothing", () => {
+    const opts = requestOptions([
+      product({}),
+      product({
+        id: "mango",
+        name: "Mango",
+        variantIds: { "650ml": "m650" },
+        isSeasonal: true,
+        inSeason: false,
+      }),
+    ]);
+    expect(preselectFor(opts, "mango")).toBeNull();
   });
 
   it("preselects the sold-out size of the juice in the link", () => {
