@@ -15,6 +15,10 @@ export interface ProductRow {
   category: string;
   ingredients: string[];
   is_active: boolean;
+  // Seasonal Blends: an out-of-season flavour is hidden from the till. Older
+  // devices may lack these until the next pull rewrites the row (read as in season).
+  is_seasonal?: boolean;
+  in_season?: boolean;
   // Bottle image shown on the till's flavour card. Synced from product.imageUrl;
   // older devices may lack it until the next pull rewrites the row.
   image_url?: string | null;

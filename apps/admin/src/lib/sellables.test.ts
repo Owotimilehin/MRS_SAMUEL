@@ -53,6 +53,16 @@ describe("buildSellables", () => {
     expect(out).toHaveLength(0);
   });
 
+  it("hides an out-of-season Seasonal Blend from the till", () => {
+    const out = buildSellables([product({ is_seasonal: true, in_season: false })], [variant()], [price()]);
+    expect(out).toHaveLength(0);
+  });
+
+  it("keeps a seasonal flavour that is in season, and rows synced before the season flags existed", () => {
+    expect(buildSellables([product({ is_seasonal: true, in_season: true })], [variant()], [price()])).toHaveLength(1);
+    expect(buildSellables([product()], [variant()], [price()])).toHaveLength(1);
+  });
+
   it("sorts by flavour name then size", () => {
     const products = [
       product({ id: "p1", name: "Zesty Sunrise" }),

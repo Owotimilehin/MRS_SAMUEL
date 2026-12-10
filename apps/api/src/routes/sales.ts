@@ -20,7 +20,7 @@ import {
   type DbClient,
   liveSaleOrder,
 } from "@ms/db";
-import { availableAtBranch, nextOrderNumber } from "@ms/domain";
+import { availableAtBranch, isOutOfSeason, nextOrderNumber } from "@ms/domain";
 import { discountForGrantedRule } from "@ms/shared";
 import { toPricingRule } from "../lib/discounts.js";
 import { requireAuth, requireCapability, requireAnyCapability } from "../middleware/auth.js";
@@ -349,6 +349,21 @@ export function saleRoutes(db: DbClient) {
             throw new BusinessError("not_found", `no variant for product ${productId}`, 404);
           }
           variantId = v.id;
+        }
+
+        // Seasonal Blends: an out-of-season juice cannot be sold at the till
+        // either (the website already refuses it). Checked on the server so an
+        // older till, or a sale queued offline, can't push one through.
+        const [prod] = await tx
+          .select({ name: product.name, isSeasonal: product.isSeasonal, inSeason: product.inSeason })
+          .from(product)
+          .where(eq(product.id, productId));
+        if (prod && isOutOfSeason(prod)) {
+          throw new BusinessError(
+            "out_of_season",
+            `${prod.name} is out of season and can't be sold. Back when the fruit is.`,
+            409,
+          );
         }
 
         const [price] = await tx
