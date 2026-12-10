@@ -1,3 +1,4 @@
+import { DELIVERY_FEE_PENDING, TOTAL_JUICE_ONLY } from "@/lib/delivery-copy";
 import { formatNaira } from "@/lib/cart";
 import type { ApiOrderItem } from "@/lib/api/types";
 
@@ -71,7 +72,7 @@ export function OrderSummaryCard({
         )}
         <div className="flex justify-between text-[color:var(--brand)]/70">
           <span>Delivery</span>
-          <span>{deliveryFeeNgn === 0 ? "₦0" : formatNaira(deliveryFeeNgn)}</span>
+          <span className="text-right">{deliveryFeeNgn > 0 ? formatNaira(deliveryFeeNgn) : DELIVERY_FEE_PENDING}</span>
         </div>
         {windowStr && (
           <div className="flex justify-between text-[color:var(--brand)]/70">
@@ -80,7 +81,7 @@ export function OrderSummaryCard({
           </div>
         )}
         <div className="flex justify-between font-display text-xl pt-2 border-t border-black/5 text-[color:var(--brand)]">
-          <span>Total</span>
+          <span>{deliveryFeeNgn > 0 ? "Total" : TOTAL_JUICE_ONLY}</span>
           <span>{formatNaira(totalNgn)}</span>
         </div>
       </div>

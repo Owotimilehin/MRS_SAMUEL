@@ -1,5 +1,6 @@
 // apps/customer/src/lib/api/mappers.ts
 import type { ApiProduct, ApiBlogSummary, ApiBlogPost, ApiBundle } from "./types";
+import { safeImageUrl } from "@/lib/safe-url";
 import { CLUSTERS, clusterForSlug, DEFAULT_BOTTLE, type Cluster, type Size } from "@/lib/visuals";
 
 const isCluster = (s: string | null): s is Cluster =>
@@ -90,6 +91,10 @@ export interface BlogPostSummary {
   readMins: number;
   category: string;
   cover: Cluster;
+  /** Cover photo (absolute https URL or a site path like /media/press/x.webp); null = use the cluster art. */
+  coverUrl: string | null;
+  /** Raw ISO publish time, for structured data. */
+  publishedAt: string | null;
 }
 
 export interface BlogPost extends BlogPostSummary {
@@ -113,6 +118,8 @@ export function toUiPostSummary(api: ApiBlogSummary): BlogPostSummary {
     readMins: api.read_mins ?? 4,
     category: api.category ?? "Story",
     cover: isCluster(api.cluster) ? api.cluster : "tropical",
+    coverUrl: safeImageUrl(api.cover_url),
+    publishedAt: api.published_at,
   };
 }
 

@@ -71,4 +71,6 @@ export const IMG_SIZE = {
   leaf: { width: 600, height: 600 },
   splash: { width: 960, height: 768 },
   logo: { width: 480, height: 229 },
+  /** Landscape press/editorial photos in public/media/press (3:2). */
+  photo: { width: 1400, height: 933 },
 } as const;

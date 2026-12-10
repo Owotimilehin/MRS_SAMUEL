@@ -37,7 +37,7 @@ const sections: PolicySection[] = [
   {
     heading: "Prices & payment",
     body: [
-      "All prices are shown in Nigerian Naira (₦) and include any applicable charges shown at checkout. Delivery fees, where they apply, are added and shown before you pay.",
+      "All prices are shown in Nigerian Naira (₦) and include any applicable charges shown at checkout. Delivery fees are not charged on the website. Your delivery fee depends on your address, and we'll contact you with it after you order.",
       "Online payments are handled by our payment provider on a secure page. We never see or store your full card details. Your order is confirmed once payment is successfully received.",
     ],
     bullets: [

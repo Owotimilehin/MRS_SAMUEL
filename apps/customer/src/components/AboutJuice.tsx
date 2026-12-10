@@ -57,7 +57,10 @@ export function AboutJuice({ p, sizes }: { p: Product; sizes: Size[] }) {
           {priceLine && (
             <div className="space-y-4">
               <h3 className={H3}>Price and sizes</h3>
-              <p>{priceLine}. Prices are per bottle; the delivery cost is shown at checkout.</p>
+              <p>
+                {priceLine}. Prices are per bottle. Your delivery fee depends on your address, and
+                we'll contact you with it after you order.
+              </p>
             </div>
           )}
         </div>

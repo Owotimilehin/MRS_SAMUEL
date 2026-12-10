@@ -40,19 +40,31 @@ export function Blog({ posts }: { posts: BlogPostSummary[] }) {
           >
             <Link to="/blog/$slug" params={{ slug: p.slug }} className="flex flex-1 flex-col">
               <div className="relative h-56 overflow-hidden bg-[color:var(--cream)]">
-                <img
-                  src={CLUSTERS[p.cover]}
-                  alt=""
-                  aria-hidden
-                  width={IMG_SIZE.cluster.width}
-                  height={IMG_SIZE.cluster.height}
-                  loading="lazy"
-                  className={`absolute inset-0 transition duration-500 group-hover:scale-105 ${
-                    HARD_EDGED_DECOR.has(CLUSTERS[p.cover])
-                      ? "h-full w-full object-cover"
-                      : "m-auto h-[88%] w-auto object-contain"
-                  }`}
-                />
+                {p.coverUrl ? (
+                  <img
+                    src={p.coverUrl}
+                    alt={p.title}
+                    width={IMG_SIZE.photo.width}
+                    height={IMG_SIZE.photo.height}
+                    loading="lazy"
+                    decoding="async"
+                    className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <img
+                    src={CLUSTERS[p.cover]}
+                    alt=""
+                    aria-hidden
+                    width={IMG_SIZE.cluster.width}
+                    height={IMG_SIZE.cluster.height}
+                    loading="lazy"
+                    className={`absolute inset-0 transition duration-500 group-hover:scale-105 ${
+                      HARD_EDGED_DECOR.has(CLUSTERS[p.cover])
+                        ? "h-full w-full object-cover"
+                        : "m-auto h-[88%] w-auto object-contain"
+                    }`}
+                  />
+                )}
                 <span className="absolute top-3 left-3 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.15em] text-[color:var(--brand)]">
                   {p.category}
                 </span>

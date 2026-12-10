@@ -252,7 +252,7 @@ function PostForm({
             title,
             excerpt: excerpt || null,
             body_md: body,
-            cover_url: coverUrl || null,
+            cover_url: coverUrl.trim() || null,
             author: author || null,
             read_mins: readMins ? Number(readMins) : null,
             category: category || null,
@@ -267,7 +267,7 @@ function PostForm({
             title,
             excerpt: excerpt || null,
             body_md: body,
-            cover_url: coverUrl || null,
+            cover_url: coverUrl.trim() || null,
             author: author || null,
             read_mins: readMins ? Number(readMins) : null,
             category: category || null,
@@ -381,11 +381,16 @@ function PostForm({
           <label className="field__label">Cover image URL (optional)</label>
           <input
             className="input"
-            type="url"
+            type="text"
+            inputMode="url"
             value={coverUrl}
             onChange={(e) => setCoverUrl(e.target.value)}
-            placeholder="https://…"
+            placeholder="/media/press/… or https://…"
           />
+          <span className="field__hint">
+            A site photo path starting with /media/ (e.g. /media/press/factory-ribbon.webp) or a
+            full https:// link. Leave empty to use the fruit-cluster art.
+          </span>
         </div>
 
         <div className="field">
@@ -401,7 +406,9 @@ function PostForm({
           />
           <span className="field__hint">
             Supports headings (# ## ###), **bold**, *italic*, `inline code`, &gt; blockquotes,
-            and ordered/unordered lists. Links: [text](url).
+            and ordered/unordered lists. Links: [text](url). Photos on their own line:
+            ![what the photo shows](/media/press/photo.webp "Optional caption"). Put two or more
+            photo lines together (no blank line between) for a side-by-side gallery.
           </span>
         </div>
 

@@ -30,12 +30,13 @@ function coverCls(src: string, height: string): string {
     : `absolute inset-0 m-auto ${height} w-auto object-contain`;
 }
 
-const categories = ["All", "Story", "Wellness", "Behind the Scenes", "Recipes"] as const;
+const categories = ["All", "Story", "Wellness", "Behind the Scenes", "Recipes", "Press"] as const;
 
 function Page() {
   const { posts } = Route.useLoaderData();
   const [cat, setCat] = useState<(typeof categories)[number]>("All");
-  const list = cat === "All" ? posts : posts.filter((p) => p.category === cat);
+  const list =
+    cat === "All" ? posts : posts.filter((p) => p.category.toLowerCase() === cat.toLowerCase());
   const [featured, ...rest] = list;
 
   return (
@@ -71,8 +72,27 @@ function Page() {
       {featured && (
         <section className="px-5 sm:px-10 max-w-7xl mx-auto pb-10">
           <Link to="/blog/$slug" params={{ slug: featured.slug }} className="group grid grid-cols-1 lg:grid-cols-2 gap-8 rounded-[2rem] overflow-hidden bg-white ring-1 ring-black/5 hover:shadow-lg transition">
-            <div className="relative h-72 lg:h-auto min-h-[300px] bg-[color:var(--cream)]">
-              <img src={CLUSTERS[featured.cover as keyof typeof CLUSTERS]} alt="" aria-hidden width={IMG_SIZE.cluster.width} height={IMG_SIZE.cluster.height} className={coverCls(CLUSTERS[featured.cover as keyof typeof CLUSTERS], "h-[88%]")} />
+            <div className="relative h-72 lg:h-auto min-h-[300px] overflow-hidden bg-[color:var(--cream)]">
+              {featured.coverUrl ? (
+                // Not lazy: the featured card sits near the top of the page.
+                <img
+                  src={featured.coverUrl}
+                  alt={featured.title}
+                  width={IMG_SIZE.photo.width}
+                  height={IMG_SIZE.photo.height}
+                  decoding="async"
+                  className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                />
+              ) : (
+                <img
+                  src={CLUSTERS[featured.cover as keyof typeof CLUSTERS]}
+                  alt=""
+                  aria-hidden
+                  width={IMG_SIZE.cluster.width}
+                  height={IMG_SIZE.cluster.height}
+                  className={coverCls(CLUSTERS[featured.cover as keyof typeof CLUSTERS], "h-[88%]")}
+                />
+              )}
             </div>
             <div className="p-8 sm:p-12 flex flex-col justify-center">
               <div className="text-xs font-bold uppercase tracking-[0.22em] text-[color:var(--brand-orange)]">FEATURED · {featured.category}</div>
@@ -101,8 +121,28 @@ function Page() {
               className="flex flex-col rounded-2xl bg-white ring-1 ring-black/5 overflow-hidden hover:shadow-lg transition"
             >
               <Link to="/blog/$slug" params={{ slug: p.slug }} className="flex flex-1 flex-col">
-                <div className="relative h-52 shrink-0 bg-[color:var(--cream)]">
-                  <img src={CLUSTERS[p.cover as keyof typeof CLUSTERS]} alt="" aria-hidden width={IMG_SIZE.cluster.width} height={IMG_SIZE.cluster.height} loading="lazy" className={coverCls(CLUSTERS[p.cover as keyof typeof CLUSTERS], "h-[85%]")} />
+                <div className="relative h-52 shrink-0 overflow-hidden bg-[color:var(--cream)]">
+                  {p.coverUrl ? (
+                    <img
+                      src={p.coverUrl}
+                      alt={p.title}
+                      width={IMG_SIZE.photo.width}
+                      height={IMG_SIZE.photo.height}
+                      loading="lazy"
+                      decoding="async"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={CLUSTERS[p.cover as keyof typeof CLUSTERS]}
+                      alt=""
+                      aria-hidden
+                      width={IMG_SIZE.cluster.width}
+                      height={IMG_SIZE.cluster.height}
+                      loading="lazy"
+                      className={coverCls(CLUSTERS[p.cover as keyof typeof CLUSTERS], "h-[85%]")}
+                    />
+                  )}
                 </div>
                 <div className="flex flex-1 flex-col p-5">
                   <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-[color:var(--brand-orange)]">{p.category}</div>

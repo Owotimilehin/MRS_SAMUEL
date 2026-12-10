@@ -8,6 +8,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { SiteShell } from "@/components/SiteShell";
 import { CLUSTERS, HARD_EDGED_DECOR } from "@/lib/visuals";
 import { seo, articleLd, breadcrumbLd, faqPageLd } from "@/lib/seo";
+import { pressCitationsFor } from "@/lib/press";
 import { IMG_SIZE, webpSrc } from "@/lib/media";
 
 export const Route = createFileRoute("/blog/$slug")({
@@ -29,7 +30,8 @@ export const Route = createFileRoute("/blog/$slug")({
     const post = loaderData?.post;
     if (!post) return seo({ title: "Journal — Mrs. Samuel Fruit Juice", path: "/blog" });
     const path = `/blog/${post.slug}`;
-    const image = `/media/decor/cluster-${post.cover}.png`;
+    // The cover photo when the post has one, else its fruit-cluster art. seo()/articleLd make it absolute.
+    const image = post.coverUrl ?? `/media/decor/cluster-${post.cover}.png`;
     return seo({
       title: `${post.title} — Mrs. Samuel Journal`,
       description: post.excerpt,
@@ -37,7 +39,15 @@ export const Route = createFileRoute("/blog/$slug")({
       image,
       type: "article",
       jsonLd: [
-        articleLd({ title: post.title, description: post.excerpt, image, path, author: post.author }),
+        articleLd({
+          title: post.title,
+          description: post.excerpt,
+          image,
+          path,
+          author: post.author,
+          ...(post.publishedAt ? { datePublished: post.publishedAt } : {}),
+          citation: pressCitationsFor(post.slug),
+        }),
         breadcrumbLd([
           { name: "Home", path: "/" },
           { name: "Journal", path: "/blog" },
@@ -85,18 +95,31 @@ function Page() {
         </div>
 
         <div className="relative mt-10 h-72 sm:h-96 rounded-[2rem] overflow-hidden bg-[color:var(--cream)]">
-          <img
-            src={CLUSTERS[p.cover as keyof typeof CLUSTERS]}
-            alt=""
-            aria-hidden
-            width={IMG_SIZE.cluster.width}
-            height={IMG_SIZE.cluster.height}
-            className={
-              HARD_EDGED_DECOR.has(CLUSTERS[p.cover as keyof typeof CLUSTERS])
-                ? "absolute inset-0 h-full w-full object-cover"
-                : "absolute inset-0 m-auto h-[88%] w-auto object-contain"
-            }
-          />
+          {p.coverUrl ? (
+            // The hero photo is the page's LCP image: load it first.
+            <img
+              src={p.coverUrl}
+              alt={p.title}
+              width={IMG_SIZE.photo.width}
+              height={IMG_SIZE.photo.height}
+              loading="eager"
+              fetchPriority="high"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          ) : (
+            <img
+              src={CLUSTERS[p.cover as keyof typeof CLUSTERS]}
+              alt=""
+              aria-hidden
+              width={IMG_SIZE.cluster.width}
+              height={IMG_SIZE.cluster.height}
+              className={
+                HARD_EDGED_DECOR.has(CLUSTERS[p.cover as keyof typeof CLUSTERS])
+                  ? "absolute inset-0 h-full w-full object-cover"
+                  : "absolute inset-0 m-auto h-[88%] w-auto object-contain"
+              }
+            />
+          )}
         </div>
 
         <div className="prose-content mt-10 space-y-6 text-[17px] leading-[1.75] text-[color:var(--brand)]/85">

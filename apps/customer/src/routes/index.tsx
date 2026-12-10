@@ -21,6 +21,7 @@ import { FeaturedBy } from "@/components/FeaturedBy";
 import { FeatureCards } from "@/components/FeatureCards";
 import { FAQ, faqs } from "@/components/FAQ";
 import { Story } from "@/components/Story";
+import { InTheNews } from "@/components/InTheNews";
 import { Sustainability } from "@/components/Sustainability";
 import { Blog } from "@/components/Blog";
 import { seo, faqPageLd } from "@/lib/seo";
@@ -124,6 +125,8 @@ function Page() {
       <StepProcess />
       <Categories />
       <Story />
+      {/* Right after Our Story and before Our Mission (less fruit waste): the factory news bridges the two. */}
+      <InTheNews posts={posts} />
       <Sustainability />
       <Testimonials instagram={instagram} />
       <FeaturedBy />

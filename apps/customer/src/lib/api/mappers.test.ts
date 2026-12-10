@@ -88,6 +88,26 @@ describe("toUiPostSummary", () => {
     expect(toUiPostSummary({ ...base, cluster: "not-a-cluster" }).cover).toBe("tropical");
   });
 
+  it("passes cover_url through as coverUrl, null when unset", () => {
+    expect(toUiPostSummary(base).coverUrl).toBeNull();
+    expect(
+      toUiPostSummary({ ...base, cover_url: "/media/press/factory-ribbon.webp" }).coverUrl,
+    ).toBe("/media/press/factory-ribbon.webp");
+    expect(toUiPostSummary({ ...base, cover_url: "https://cdn.x/a.webp" }).coverUrl).toBe(
+      "https://cdn.x/a.webp",
+    );
+  });
+
+  it("drops unsafe cover URLs", () => {
+    for (const bad of ["javascript:alert(1)", "//evil.x/a.png", "http://x/a.png", "  "]) {
+      expect(toUiPostSummary({ ...base, cover_url: bad }).coverUrl).toBeNull();
+    }
+  });
+
+  it("keeps the raw ISO publish time", () => {
+    expect(toUiPostSummary(base).publishedAt).toBe("2026-05-01T00:00:00.000Z");
+  });
+
   it("defaults author/read_mins when null", () => {
     const p = toUiPostSummary({ ...base, author: null, read_mins: null });
     expect(p.author).toBe("Mrs. Samuel");

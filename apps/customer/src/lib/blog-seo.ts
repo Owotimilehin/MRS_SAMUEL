@@ -15,6 +15,7 @@ export interface Faq {
 /** Strip the inline markdown our renderer supports, for plain-text schema. */
 function plain(md: string): string {
   return md
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "") // images (and their captions) are not answer text
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/^\s*(?:[-*]|\d+\.)\s+/gm, "")
